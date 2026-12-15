@@ -6,6 +6,8 @@ LIMIT = 24 * 1024 * 1024
 
 
 def download(url, referer, limit=LIMIT):
+    from .adapters.base import AGENT
+
     parts = urlsplit(url)
     if parts.scheme != "https" or not (parts.hostname or "").endswith(
         (
@@ -17,7 +19,9 @@ def download(url, referer, limit=LIMIT):
         )
     ):
         return None
-    with httpx.stream("GET", url, headers={"Referer": referer}, timeout=35) as res:
+    with httpx.stream(
+        "GET", url, headers={"Referer": referer, "User-Agent": AGENT}, timeout=35
+    ) as res:
         res.raise_for_status()
         if int(res.headers.get("content-length", 0)) > limit:
             return None

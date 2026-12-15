@@ -182,16 +182,24 @@ class BilibiliAdapter(SourceAdapter):
         if not self.settings.asr_enabled:
             return ""
         with suppress(Exception):
-            audios = self.api("player/wbi/playurl", True, bvid=vid, cid=cid, fnval=16)[
-                "dash"
-            ]["audio"]
-            stream = min(audios, key=lambda a: a["bandwidth"])
-            return transcribe(
-                self.settings,
-                https(stream.get("baseUrl") or stream.get("base_url")),
-                duration,
-                HOME,
+            media = self.api(
+                "player/wbi/playurl", True, bvid=vid, cid=cid, fnval=16, qn=16
             )
+            audio = (media.get("dash") or {}).get("audio")
+            if audio:
+                stream = min(audio, key=lambda a: a["bandwidth"])
+                url = stream.get("baseUrl") or stream.get("base_url")
+            elif self.settings.offline and len(media.get("durl", [])) == 1:
+                stream = media["durl"][0]
+                url = stream["url"]
+            else:
+                return ""
+            backup = stream.get("backupUrl") or stream.get("backup_url") or []
+            for address in [url] + backup[:1]:
+                if text := transcribe(
+                    self.settings, https(address), duration, f"{HOME}video/{vid}/"
+                ):
+                    return text
         return ""
 
     def fetch_recent(self, sub, limit, existing_quality):

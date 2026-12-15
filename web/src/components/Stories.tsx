@@ -1,0 +1,320 @@
+import { useState } from "react";
+import {
+  CheckCheck,
+  Bookmark,
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  AudioLines,
+  Layers,
+  Sunrise,
+  ExternalLink,
+  Clock3,
+} from "lucide-react";
+import type { Item, Briefing, Creator } from "../types/feed";
+import { Art, Dialog, SiteLink, PlatformIcon } from "./Common";
+import {
+  clock,
+  duration,
+  digest,
+  note,
+  day,
+  platformName,
+  jump,
+} from "../utils/format";
+export function CreatorStrip({
+  creators,
+  selected,
+  choose,
+}: {
+  creators: Creator[];
+  selected: string;
+  choose: (id: string) => void;
+}) {
+  return (
+    <div className="panel row strip">
+      <button className={!selected ? "chosen" : ""} onClick={() => choose("")}>
+        <span className="art all">
+          <Layers size={22} />
+        </span>
+        <small>全部动态</small>
+      </button>
+      {creators.map((c) => (
+        <button
+          title={c.name || c.sourceId}
+          key={c.id}
+          className={
+            (c.id === selected ? "chosen " : "") +
+            (c.latestPublishedAt &&
+            Date.now() - Date.parse(c.latestPublishedAt) < 86400000
+              ? "updated"
+              : "")
+          }
+          onClick={() => choose(c.id)}
+        >
+          <Art url={c.avatar} p={c.platform} />
+          <small className="truncate">{c.name || c.sourceId}</small>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type CopyText = (v: string) => void;
+type BriefProps = {
+  brief: Briefing;
+  items: Item[];
+  copy: CopyText;
+  locate: (id: string) => void;
+};
+export function DailyBriefingCard({
+  brief: b,
+  items,
+  copy,
+  locate,
+}: BriefProps) {
+  const [open, toggle] = useState(true);
+  return (
+    <section className="panel briefing">
+      <div className="row between">
+        <button
+          className="row grow"
+          onClick={() => toggle(!open)}
+          aria-expanded={open}
+        >
+          <Sunrise />
+          {b.generatedBy === "model" ? "今日 AI 晨报" : "今日动态速览"}
+          <ChevronDown size={17} className={open ? "" : "-rotate-90"} />
+        </button>
+        <button
+          aria-label="复制晨报"
+          className="row subtle"
+          onClick={() => copy(digest(b, items))}
+        >
+          <Copy size={15} />
+          复制晨报
+        </button>
+      </div>
+      {open && (
+        <>
+          <h2>{b.headline}</h2>
+          <p>{b.overview}</p>
+          {b.highlights.map((h, k) => (
+            <button
+              key={k}
+              className="row headline"
+              onClick={() => locate(h.relatedItemIds[0])}
+            >
+              <span>{h.topic}</span>
+              <span>{h.summary}</span>
+              <ChevronRight size={15} />
+            </button>
+          ))}
+        </>
+      )}
+    </section>
+  );
+}
+
+type Actions = {
+  item: Item;
+  starred: boolean;
+  read: boolean;
+  star: () => void;
+  mark: () => void;
+  copy: CopyText;
+  detail?: () => void;
+};
+function ActionsBar({
+  item,
+  starred,
+  read,
+  star,
+  mark,
+  copy,
+  detail,
+}: Actions) {
+  return (
+    <div className="row actions">
+      {detail && (
+        <button onClick={detail}>
+          <BookOpen />
+          深度精读
+        </button>
+      )}
+      <button
+        className={starred ? "selected" : ""}
+        onClick={star}
+        aria-pressed={starred}
+      >
+        <Bookmark fill={starred ? "currentColor" : "none"} />
+        {starred ? "已收藏" : "收藏"}
+      </button>
+      <button
+        className={read ? "selected" : ""}
+        onClick={mark}
+        aria-pressed={read}
+      >
+        <CheckCheck />
+        {read ? "已读" : "标为已读"}
+      </button>
+      <button
+        title="复制 Markdown"
+        aria-label="复制 Markdown"
+        onClick={() => copy(note(item))}
+      >
+        <Copy />
+        <span>复制</span>
+      </button>
+      {!item.id.startsWith("demo:") && (
+        <SiteLink cls="external" href={item.url}>
+          <ExternalLink />
+          <span>原站</span>
+        </SiteLink>
+      )}
+    </div>
+  );
+}
+function Quality({ i }: { i: Item }) {
+  return (
+    <span
+      className={
+        "row quality " +
+        (i.sourceQuality === "shownotes_only" || i.generatedBy === "extract"
+          ? "notes"
+          : "")
+      }
+    >
+      <AudioLines size={13} />
+      {i.generatedBy === "extract" ? "原文摘录" : i.sourceQualityLabel}
+    </span>
+  );
+}
+function Points({ item: i }: { item: Item }) {
+  return (
+    <>
+      <p className="tldr">{i.summary.tldr}</p>
+      <ul>
+        {i.summary.keyTakeaways.map((t, n) => (
+          <li key={n}>{t}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
+export function FeedCard(
+  p: Actions & {
+    tag: (t: string) => void;
+    creator: () => void;
+    highlight: boolean;
+  },
+) {
+  const i = p.item;
+  return (
+    <article
+      id={i.id}
+      className={"panel story " + (p.highlight ? "highlight" : "")}
+    >
+      <div className="row byline">
+        <button className="row" onClick={p.creator}>
+          <Art url={i.creatorAvatar} p={i.platform} />
+          <span>
+            <strong>{i.creatorName}</strong>
+            <small className={"row " + i.platform}>
+              <PlatformIcon p={i.platform} />
+              {platformName[i.platform]} · {clock(i.publishedAt)}
+            </small>
+          </span>
+        </button>
+        <Quality i={i} />
+      </div>
+      <button className="row storyTitle" onClick={p.detail}>
+        <span className="cover">
+          <Art url={i.cover} p={i.platform} />
+          <small>{duration(i.durationSeconds)}</small>
+        </span>
+        <h2>{i.title}</h2>
+      </button>
+      <Points item={i} />
+      <div className="row flex-wrap tags">
+        {i.summary.tags.map((t) => (
+          <button key={t} onClick={() => p.tag(t)}>
+            # {t}
+          </button>
+        ))}
+      </div>
+      <ActionsBar {...p} />
+    </article>
+  );
+}
+export function DetailDrawer(p: Actions & { close: () => void }) {
+  const i = p.item,
+    s = i.summary;
+  return (
+    <Dialog title="深度精读" drawer close={p.close}>
+      <div className="articleText">
+        <div className="row byline">
+          <Art p={i.platform} url={i.creatorAvatar} />
+          <strong>{i.creatorName}</strong>
+          <Quality i={i} />
+        </div>
+        <h1>{i.title}</h1>
+        <small className="row">
+          <Clock3 size={15} />
+          {day(i.publishedAt)} · {duration(i.durationSeconds)} ·{" "}
+          {platformName[i.platform]}
+        </small>
+        <Points item={i} />
+        {s.chapters.length > 0 && (
+          <>
+            <h3>章节速览</h3>
+            {s.chapters.map((c) => (
+              <div className="row chapter" key={c.seconds}>
+                {i.id.startsWith("demo:") ? (
+                  <span>{c.timestamp}</span>
+                ) : (
+                  <SiteLink href={jump(i, c.seconds)}>{c.timestamp}</SiteLink>
+                )}
+                <div>
+                  <strong>{c.title}</strong>
+                  <p>{c.summary}</p>
+                </div>
+              </div>
+            ))}
+          </>
+        )}
+        {s.quotes.length > 0 && (
+          <>
+            <h3>原文摘录</h3>
+            {s.quotes.map((q) => (
+              <blockquote key={q}>{q}</blockquote>
+            ))}
+          </>
+        )}
+        {s.insight && (
+          <>
+            <h3>延伸思考</h3>
+            <p>{s.insight}</p>
+          </>
+        )}
+        {i.rawShownotes && (
+          <details>
+            <summary>原始简介</summary>
+            <p>{i.rawShownotes}</p>
+          </details>
+        )}
+        {i.transcriptExcerpt && (
+          <details>
+            <summary>字幕或转写片段</summary>
+            <p>{i.transcriptExcerpt}</p>
+          </details>
+        )}
+        {i.id.startsWith("demo:") && (
+          <p className="help">这是虚构的体验示例，实际卡片可打开原节目。</p>
+        )}
+        <ActionsBar {...p} detail={undefined} />
+      </div>
+    </Dialog>
+  );
+}
