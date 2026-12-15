@@ -56,11 +56,55 @@ const posts = [
     "睡前阅读与专注工作需要不同的灯光。",
   ],
 ];
+const examples = [
+  {
+    topic: "入口的位置会改变一段散步",
+    evidence:
+      "从午休的办公楼出发，街角小花园顺路就能进去。去河边的大公园还得绕过两个路口。",
+    explanation:
+      "午休只有十分钟时，来回多走四分钟就少了近一半的停留时间。入口朝向、树荫和长椅都会影响人们明天是否再来。",
+    implication:
+      "给现有绿地补一个靠近人行道的入口，可能就能让附近居民多一条日常路线。",
+    caveat: "周末能走得更远，选公园时人们也会考虑步道长度和活动空间。",
+    watch: "同样长的午休里，哪条路线能留出更多坐下来听鸟鸣的时间？",
+  },
+  {
+    topic: "一张桌子可以服务两群熟客",
+    evidence:
+      "店主早晨把小桌靠窗分开摆，午后再将桌子拼起来，迎接结伴来的街坊。",
+    explanation:
+      "晨间顾客希望独自坐一会儿，午后来聊天的街坊需要能坐在一起。调整桌椅的时间刚好错开了两拨人的需求。",
+    implication: "座位有限的店铺也可以先试一周，再决定要不要增添家具。",
+    caveat: "如果午后的客流仍以单人为主，拼桌可能让空位更难利用。",
+    watch: "记录每天拼桌前后，有多少客人因为找不到合适的座位而离开。",
+  },
+  {
+    topic: "停顿也能为下一首歌铺垫",
+    evidence:
+      "第一首的鼓点突然收住，短暂的安静过后，第二首从一声很轻的吸气开始。",
+    explanation:
+      "鼓点留下的节奏预期，让听众在安静中等下一拍。随后出现的吸气声便格外清晰，整张唱片的情绪随之转弯。",
+    implication: "从第一首顺序听，能听出歌与歌之间的呼应。",
+    caveat: "播放软件开启交叉淡入淡出后，这个停顿可能会消失。",
+    watch: "把第二首单独播放一次，开头的吸气声还一样醒目吗？",
+  },
+  {
+    topic: "先坐下，再判断灯该放在哪边",
+    evidence:
+      "书桌和床共用一盏顶灯。坐下写字时手臂会遮光，躺下时灯泡又刚好在视线里。",
+    explanation:
+      "移动台灯能让光线绕开手臂，床头灯朝墙照则能把亮点分散。两个位置各调一次，屋里就有了两套用光方式。",
+    implication: "布灯前可以先借一盏能调方向的灯试摆，确定位置后再装插座。",
+    caveat: "深色墙面反射的光更少，照墙的效果需要现场判断。",
+    watch: "在桌边和床头分别试读一页书，观察纸面阴影和视线里的亮点。",
+  },
+];
 export function demoData(): { feed: Feed; status: Health } {
   const time = new Date().toISOString();
   const items: Item[] = posts.map(
     ([creatorName, title, tldr, a, b, ...keyTakeaways], n) => {
       const platform = n % 2 === 0 ? "xiaoyuzhou" : "bilibili";
+      const { watch, ...analysis } = examples[n];
       const publishedAt =
         n < 2
           ? new Date(
@@ -92,6 +136,8 @@ export function demoData(): { feed: Feed; status: Health } {
         summary: {
           tldr,
           keyTakeaways,
+          analysis: [{ ...analysis, seconds: 250, timestamp: "04:10" }],
+          watchFor: [watch],
           chapters: keyTakeaways.map((summary, i) => ({
             timestamp: ["01:25", "04:10", "09:15"][i],
             seconds: [85, 250, 555][i],
@@ -131,13 +177,13 @@ export function demoData(): { feed: Feed; status: Health } {
           itemCount: 2,
           generatedAt: time,
           generatedBy: "model",
-          highlights: items
-            .slice(0, 2)
-            .map((i) => ({
-              topic: i.summary.tags[0],
-              summary: i.summary.tldr,
-              relatedItemIds: [i.id],
-            })),
+          highlights: items.slice(0, 2).map((i, n) => ({
+            topic: i.summary.tags[0],
+            summary: i.summary.tldr,
+            whyItMatters: examples[n].implication,
+            watchFor: examples[n].watch,
+            relatedItemIds: [i.id],
+          })),
         },
       ],
     },

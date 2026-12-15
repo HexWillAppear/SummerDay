@@ -1,4 +1,13 @@
-import { useState, useRef, useMemo, useEffect, useDeferredValue } from "react";
+import {
+  useState,
+  useRef,
+  useMemo,
+  useEffect,
+  useDeferredValue,
+  useCallback,
+} from "react";
+import { useExposure } from "./utils/exposure";
+import * as mobile from "./utils/mobile";
 import Fuse from "fuse.js";
 import {
   SlidersHorizontal,
@@ -77,6 +86,9 @@ export default function App() {
   );
   const [preview, setPreview] = useState(false);
   const [folder, setFolder] = useState(false);
+  const [reader, setReader] = useState("");
+  const [unreadStart, snapshotRead] = useState<string[]>([]);
+  const manualUnread = useRef(new Set<string>());
   const [dark, setDark] = useState(() => readStorage("dark", false));
   const [modal, open] = useState<Modal>(null);
   const [platform, setPlatform] = useState<Platform>();
@@ -98,10 +110,14 @@ export default function App() {
   const { items, creators } = feed;
   const connected = !!binding || local;
   const active =
-    preview || folder || items.length > 0 || feed.archiveMonths.length > 0;
+    preview ||
+    folder ||
+    !!reader ||
+    items.length > 0 ||
+    feed.archiveMonths.length > 0;
   const [read, setRead] = useState<string[]>(() => readStorage("read", []));
   const [stars, setStars] = useState<string[]>(() => readStorage("stars", []));
-  const brief = feed.dailyBriefings.find((b) => b.date === day());
+  const brief = feed.dailyBriefings.find((b) => b.date <= day());
   const term = useDeferredValue(q.trim());
   const index = useMemo(
     () =>
@@ -113,6 +129,11 @@ export default function App() {
           "summary.keyTakeaways",
           "summary.tags",
           "summary.insight",
+          "summary.analysis.topic",
+          "summary.analysis.evidence",
+          "summary.analysis.explanation",
+          "summary.analysis.implication",
+          "summary.watchFor",
           "summary.chapters.title",
           "rawShownotes",
           "transcriptExcerpt",
@@ -134,9 +155,28 @@ export default function App() {
         (view === "all" ||
           i.platform === view ||
           (view === "saved" && stars.includes(i.id)) ||
-          (view === "unread" && !read.includes(i.id))),
+          (view === "unread" && !unreadStart.includes(i.id))),
     );
-  }, [term, view, creator, tag, read, stars, index, items]);
+  }, [term, view, creator, tag, unreadStart, stars, index, items]);
+  const exposed = useCallback((ids: string[]) => {
+    setRead((old) => {
+      const added = ids.filter(
+        (id) => !old.includes(id) && !manualUnread.current.has(id),
+      );
+      return added.length ? [...old, ...added] : old;
+    });
+  }, []);
+  useExposure(
+    visible
+      .slice(0, count)
+      .map((i) => i.id)
+      .join("|"),
+    !!(modal || detail || !ready),
+    exposed,
+  );
+  useEffect(() => {
+    remember("read", read);
+  }, [read]);
   const named = subs.map((s) => {
     const match = live.feed.creators.find(
       (c) => c.subscriptionId === s.id || c.id === s.id,
@@ -152,6 +192,7 @@ export default function App() {
     open(null);
   }
   function reset(v: View = "all", id = "", t = "") {
+    if (v === "unread") snapshotRead(read);
     filter(v);
     query("");
     selectTag(t);
@@ -163,6 +204,10 @@ export default function App() {
     window.scrollTo({ top: 0 });
   }
   function add(p?: Platform) {
+    if (reader) {
+      open("settings");
+      return;
+    }
     if (folder) {
       toast("文件只读，请在本机私人版管理订阅。");
       return;
@@ -176,18 +221,20 @@ export default function App() {
   function creatorFilter(id: string) {
     reset("all", creator === id ? "" : id);
   }
-  function toggle(id: string, star: boolean, force = false) {
+  function toggle(id: string, star: boolean) {
     const prev = star ? stars : read;
-    if (force && prev.includes(id)) return;
+    if (!star) {
+      if (prev.includes(id)) manualUnread.current.add(id);
+      else manualUnread.current.delete(id);
+    }
     const next = prev.includes(id)
       ? prev.filter((k) => k !== id)
       : [...prev, id];
     if (star) setStars(next);
     else setRead(next);
-    remember(star ? "stars" : "read", next);
+    if (star) remember("stars", next);
   }
   function inspect(i: Item) {
-    toggle(i.id, false, true);
     show(i);
   }
   function enter(id?: string) {
@@ -307,8 +354,83 @@ export default function App() {
       setReady(true);
     }
   }
+  function applySnapshot(
+    data: NonNullable<Awaited<ReturnType<typeof mobile.restore>>>,
+  ) {
+    setReader(data.repository);
+    setLive((current) =>
+      reader === data.repository &&
+      current.feed.generatedAt === data.feed.generatedAt
+        ? current
+        : { feed: data.feed, status: data.status },
+    );
+    subscribe(data.feed.creators);
+    setReady(true);
+    report("");
+  }
+  async function refreshReader(force = false) {
+    if (document.hidden || busy) return;
+    try {
+      if (force) setBusy(true);
+      const data = await mobile.refresh(force);
+      if (data) {
+        applySnapshot(data);
+        if (force) toast("已读取云端最新版本");
+      }
+    } catch {
+      report("云端更新暂不可用，正在显示上次保存的内容");
+    } finally {
+      if (force) setBusy(false);
+    }
+  }
+  async function begin() {
+    if (local || (binding && !mobile.hasPairRequest())) {
+      await load(binding).catch(() => {});
+      return;
+    }
+    try {
+      const data = await mobile.restore();
+      if (!data) {
+        await load().catch(() => {});
+        return;
+      }
+      bind(undefined);
+      remember("binding", null);
+      applySnapshot(data);
+      await refreshReader();
+    } catch {
+      setReady(true);
+      report("未能打开私人信息流，请检查网络或在设置中重新配对");
+    }
+  }
+  async function pairDevice(value: string) {
+    const data = await mobile.pair(value);
+    reset();
+    setPreview(false);
+    applySnapshot(data);
+    toast("私人阅读已启用");
+  }
+  async function unpair() {
+    await mobile.unpair();
+    setReader("");
+    setLive({ feed: empty, status: init });
+    reset();
+    setPreview(false);
+    await load().catch(() => {});
+    toast("已断开此设备");
+  }
   useEffect(() => {
-    load(binding).catch(() => {});
+    if (!reader || busy) return;
+    const refresh = () => refreshReader();
+    const timer = window.setInterval(refresh, 300000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [reader, busy]);
+  useEffect(() => {
+    begin();
     function shortcut(e: KeyboardEvent) {
       if (
         (e.metaKey || e.ctrlKey) &&
@@ -368,6 +490,7 @@ export default function App() {
     toast(b ? "已连接私有仓库" : "已断开连接");
   }
   async function save(rows: Subscription[]) {
+    if (reader) throw Error("请在私人仓库管理订阅。");
     if (folder) throw Error("文件夹为只读模式。");
     if (rows.length > 500) throw Error("最多可添加 500 个订阅。");
     if (local) {
@@ -382,6 +505,10 @@ export default function App() {
     toast(connected ? "已保存订阅，正在更新动态" : "已保存到此浏览器");
   }
   async function sync() {
+    if (reader) {
+      await refreshReader(true);
+      return;
+    }
     if (folder) {
       try {
         const data = await getFeed();
@@ -421,10 +548,12 @@ export default function App() {
     if (!/^\d{4}-\d{2}$/.test(older) || busy) return;
     try {
       setBusy(true);
-      const data = await readFile<{ items: Item[] }>(
-        "archive/" + older + ".json",
-        binding,
-      );
+      const data = reader
+        ? await mobile.historyMonth(older)
+        : await readFile<{ items: Item[] }>(
+            "archive/" + older + ".json",
+            binding,
+          );
       setLive({
         ...live,
         feed: {
@@ -451,7 +580,7 @@ export default function App() {
       view={view}
       choose={creatorFilter}
       filter={reset}
-      manage={() => (folder ? add() : open("manage"))}
+      manage={() => (folder || reader ? open("settings") : open("manage"))}
       add={() => add()}
       last={feed.generatedAt}
     />
@@ -489,6 +618,7 @@ export default function App() {
         dark={dark}
         theme={() => setDark(!dark)}
         busy={busy}
+        paired={!!reader}
         showMenu={active}
         menu={() => open("filters")}
       />
@@ -509,7 +639,7 @@ export default function App() {
       {err && (
         <button
           className="errorLine"
-          onClick={() => load(binding).catch(() => {})}
+          onClick={() => (reader ? refreshReader(true) : begin())}
         >
           {err} · 重试
         </button>
@@ -646,6 +776,9 @@ export default function App() {
           pick={pickFolder}
           folder={folder}
           disconnectFolder={exit}
+          reader={reader}
+          pairDevice={pairDevice}
+          unpair={unpair}
         />
       )}
       {(modal === "add" || modal === "manage" || modal === "batch") && (

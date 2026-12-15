@@ -92,6 +92,26 @@ jobs:
           cache: pip
       - run: python -m pip install -r requirements.txt
       - run: python -m pipeline.main audit-privacy --personal
+      - uses: actions/cache@v6
+        if: vars.RUNNER_ASR == 'true'
+        with:
+          path: ${{ runner.temp }}/sensevoice
+          key: sensevoice-7305f790-v1
+      - name: Prepare optional CPU transcription
+        if: vars.RUNNER_ASR == 'true'
+        continue-on-error: true
+        run: |
+          python -m pip install -r requirements-asr.txt
+          archive="$RUNNER_TEMP/sensevoice/model.tar.bz2"
+          mkdir -p "$RUNNER_TEMP/sensevoice"
+          name=sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09
+          if [ ! -s "$archive" ]; then
+            curl --fail --location --retry 3 --max-time 220 "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$name.tar.bz2" -o "$archive"
+          fi
+          echo "7305f7905bfcf77fa0b39388a313f3da35c68d971661a65475b56fb2162c8e63  $archive" | sha256sum --check
+          tar -xjf "$archive" -C "$RUNNER_TEMP" "$name/model.int8.onnx" "$name/tokens.txt"
+          python -c 'import sherpa_onnx, imageio_ffmpeg, numpy'
+          echo "RUNNER_ASR_DIR=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"
       - name: Refresh private feed
         id: refresh
         env:
@@ -128,6 +148,50 @@ jobs:
             git commit -m "chore: refresh private feed"
             git push origin HEAD:"$GITHUB_REF"
           fi
+      - name: Seal mobile snapshots
+        if: vars.MOBILE_TARGET != ''
+        env:
+          MOBILE_READ_KEY: ${{ secrets.MOBILE_READ_KEY }}
+          GITHUB_REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
+        run: python -m pipeline.mobile
+      - name: Publish ciphertext from an isolated Git repository
+        if: vars.MOBILE_TARGET != ''
+        env:
+          TARGET: ${{ vars.MOBILE_TARGET }}
+          DEPLOY_KEY: ${{ secrets.MOBILE_PUSH_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$TARGET" =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$ ]]
+          test "${TARGET%/*}" = "$GITHUB_REPOSITORY_OWNER"
+          test "$TARGET" != "$GITHUB_REPOSITORY"
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/mobile_key"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/mobile_key"
+          unset DEPLOY_KEY
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$RUNNER_TEMP/github_hosts"
+          export GIT_SSH_COMMAND="ssh -o IdentitiesOnly=yes -i $RUNNER_TEMP/mobile_key -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/github_hosts"
+          cd "$RUNNER_TEMP/sealed"
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          files=list(Path('.').iterdir())
+          assert Path('feed.bin').is_file()
+          for file in files:
+              assert re.fullmatch(r'(feed|[0-9]{4}-[0-9]{2})\.bin',file.name)
+              assert file.is_file() and not file.is_symlink()
+              assert file.read_bytes()[:4]==b'SD01' and file.stat().st_size%65536==32
+          PY
+          git init -q -b mobile-data
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git remote add origin "git@github.com:$TARGET.git"
+          if git ls-remote --exit-code origin refs/heads/mobile-data >/dev/null; then
+            git fetch --depth=1 origin refs/heads/mobile-data
+            git reset --soft FETCH_HEAD
+          fi
+          git add -- *.bin
+          git commit -qm 'chore: refresh sealed reader data'
+          git push origin HEAD:refs/heads/mobile-data
       - if: steps.refresh.outputs.partial == 'true'
         run: |
           echo "::warning::Some sources failed. Existing articles were retained."

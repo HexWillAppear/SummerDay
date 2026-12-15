@@ -34,9 +34,10 @@ def load(root):
 def better(old, new):
     if not old:
         return True
-    return (RANK[new.sourceQuality], new.generatedBy == "model") > (
+    return (RANK[new.sourceQuality], new.generatedBy == "model", new.summaryVersion) > (
         RANK[old.sourceQuality],
         old.generatedBy == "model",
+        old.summaryVersion,
     )
 
 

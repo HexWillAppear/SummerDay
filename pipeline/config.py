@@ -41,11 +41,8 @@ class Settings:
             if os.getenv("ASR_ENABLED", "").lower() == "true"
             else ""
         )
-        self.offline = (
-            ROOT / os.environ["LOCAL_ASR_DIR"]
-            if local and os.getenv("LOCAL_ASR_DIR")
-            else None
-        )
+        offline = os.getenv("LOCAL_ASR_DIR") if local else os.getenv("RUNNER_ASR_DIR")
+        self.offline = ROOT / offline if offline else None
         self.asr_enabled = bool(self.asr_key or self.offline)
         self.asr_base = os.getenv("ASR_BASE_URL") or "https://api.siliconflow.cn/v1"
         self.asr_model = os.getenv("ASR_MODEL") or "FunAudioLLM/SenseVoiceSmall"

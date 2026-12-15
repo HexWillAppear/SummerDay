@@ -1,6 +1,6 @@
 # SummerDay
 
-把小宇宙播客和 B 站视频放在同一条时间线上。每天先读一份晨报，再选择值得花时间的节目。
+定时整理多来源的播客/视频总结并用Feed流的形式推送
 
 [打开阅读器](https://hexwillappear.github.io/SummerDay/) · [创建自己的私有副本](https://github.com/new?template_owner=HexWillAppear&template_name=SummerDay) · [部署与隐私](#quick-start)
 
@@ -10,7 +10,8 @@
 
 - 粘贴小宇宙节目或单集、B 站空间、UID、BV 号、视频或 b23.tv 短链。支持多行、JSON 和含受支持平台链接的 OPML。单集和视频会在首次同步时反查博主。
 - 每张卡片注明依据。B 站优先读取可用官方字幕。可选本地或云端语音转写，再退回节目简介。模型不可用时显示原文摘录。
-- 点击晨报要点定位对应卡片。精读支持章节、摘录、原始简介、Markdown 复制和 B 站时间点跳转。
+- 点击晨报要点定位对应卡片。精读按主题整理原文证据、原因、影响、适用范围与后续观察，支持章节、摘录、原始简介、Markdown 复制和 B 站时间点跳转。
+- 动态卡片进入屏幕就计为已读。后台标签页和弹窗遮住的内容不计入。手动标回未读后，本次浏览会保留这个选择。当天的晨报生成前，首页保留最近一期并标明日期。
 - Ctrl / Cmd + K 搜索标题、作者、标签、摘要、章节与已保存的原文片段。默认显示 30 天，加载月份后可继续搜索历史。
 
 <a id="quick-start"></a>
@@ -29,6 +30,23 @@
 **数据流向**　私有工作流把卡片、状态和按月归档写入私有仓库的 `data/generated/`，阅读器通过 GitHub API 获取。仓库协作者及能读取历史的人可以看到这些内容，请保持仓库私有。GitHub 会对私有仓库的 Actions 用量计费或扣除额度，模型及云转写按服务商规则计费。
 
 公开仓库的工作流仅构建空站和审计隐私。需要自己的 Pages 地址时，使用一个没有个人内容的公开模板副本，在 Settings → Pages 选择 GitHub Actions 并运行 SummerDay。即使个人仓库设为私有，也不应假设 Pages 有同样的访问限制，详见 [GitHub Pages 文档](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)。
+
+#### 可选 · 手机扫码只读
+
+适合电脑关机后仍想阅读个人晨报的用户。需要同一账号下的私有工作仓库和自己的公开 Pages 项目，网址格式为 `https://用户名.github.io/公开项目名/`。手机无需保存 GitHub 令牌或模型密钥。配对后在「设置」中可跳到私有仓库管理订阅，编辑需要 GitHub 登录。
+
+1. 在可信设备上为公开项目单独生成一对 Ed25519 部署密钥。把公钥添加到公开项目的 Settings → Deploy keys 并允许写入。把私钥保存为**私有仓库**的 Actions Secret `MOBILE_PUSH_KEY`。这把密钥有公开仓库写权限，勿复用个人 SSH 密钥。
+2. 本地运行以下代码生成独立的阅读密钥。把文件内容保存为**私有仓库**的 Actions Secret `MOBILE_READ_KEY`。再添加 Actions 变量 `MOBILE_TARGET`，值为 `用户名/公开项目名`，运行一次私有仓库的 SummerDay 工作流。
+
+   ```sh
+   python -c "import pathlib,secrets; p=pathlib.Path('.private/pair.key'); p.parent.mkdir(mode=0o700,exist_ok=True); p.open('x').write(secrets.token_urlsafe(32))"
+   ```
+
+3. 在自己的 Pages 页面打开「设置 → 配对私人阅读设备」，粘贴阅读密钥。也可用离线工具将自己的 Pages 地址与 `#pair=` 和阅读密钥拼接成二维码。用系统相机扫描，在常用浏览器中打开。首次配对后，收藏不带片段的普通网址即可。
+
+私有任务先压缩卡片与状态，按 64 KiB 补齐后用 AES-256-GCM 加密，只向公开项目的独立 `mobile-data` 分支发布密文。外部可见更新时间、文件大小和归档月份。配对页面会清除地址片段，浏览器在 IndexedDB 保存不可导出的解密密钥与加密缓存。请仅使用可信的 Pages 站点，同一来源的其他页面也可能访问浏览器存储。
+
+**二维码可重复使用，持有者能读取私人内容。** 不要发送到在线二维码网站。更换设备时可在设置中移除本机阅读权限。若二维码泄露，请更换 `MOBILE_READ_KEY`，重新同步并配对。旧密钥仍可解密历史版本，已保存的副本无法远程撤回。
 
 ### 方式二 · 本机私人版
 
@@ -65,6 +83,7 @@ GitHub 队列可能延迟。定时任务按北京时间划分日期。后续拿�
 | --- | --- |
 | `LLM_API_KEY`、`LLM_BASE_URL`、`LLM_MODEL` | OpenAI 兼容接口。默认 [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/) 的 `https://api.deepseek.com/v1` 和 `deepseek-flash` |
 | `BILI_SESSDATA` | 可选的个人 B 站会话，仅用于平台请求。请将它视为登录凭据 |
+| `RUNNER_ASR=true` | 私有仓库的 Actions 变量。在运行器内用 SenseVoice 转写可获取的完整音频，占用额外运行时间。模型下载或转写失败时使用已有字幕或简介 |
 | `ASR_ENABLED=true`、`ASR_API_KEY`、`ASR_BASE_URL`、`ASR_MODEL` | 上传音频至所选转写服务，需兼容 `/audio/transcriptions`。默认关闭，云端限制 24 MiB |
 | `ASR_MAX_MINUTES`、`INITIAL_BACKFILL_COUNT`、`HOT_FEED_DAYS` | 默认 90 分钟、3 条、30 天 |
 | `SUBSCRIPTIONS_JSON` | 私有 Actions 高级覆盖项。设置后优先于文件，网页编辑不会改变该值 |

@@ -47,6 +47,16 @@ export type Item = {
     quotes: string[];
     insight: string;
     tags: string[];
+    analysis?: {
+      topic: string;
+      evidence: string;
+      explanation: string;
+      implication: string;
+      caveat: string;
+      timestamp: string;
+      seconds: number | null;
+    }[];
+    watchFor?: string[];
   };
 };
 export type Briefing = {
@@ -56,7 +66,13 @@ export type Briefing = {
   itemCount: number;
   generatedAt: string;
   generatedBy: "extract" | "model";
-  highlights: { topic: string; summary: string; relatedItemIds: string[] }[];
+  highlights: {
+    topic: string;
+    summary: string;
+    relatedItemIds: string[];
+    whyItMatters?: string;
+    watchFor?: string;
+  }[];
 };
 export type Feed = {
   schemaVersion: 1;

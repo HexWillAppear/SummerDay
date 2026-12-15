@@ -1,4 +1,5 @@
 import hashlib
+import re
 import time
 from contextlib import suppress
 from urllib.parse import urlencode, urlsplit
@@ -135,25 +136,68 @@ class BilibiliAdapter(SourceAdapter):
             )
             videos = page["list"]["vlist"]
             if not videos and (
-                page.get("is_risk") or page.get("page", {}).get("count")
+                page.get("is_risk")
+                or page.get("page", {}).get("count")
+                or hasattr(self, "last_seen")
             ):
                 raise ValueError("unavailable")
             return [
                 v["bvid"]
-                for v in videos
+                for n, v in enumerate(videos)
                 if not hasattr(self, "last_seen")
                 or v["created"] >= self.last_seen.timestamp()
-                or v["bvid"] in [x["bvid"] for x in videos[: self.settings.count]]
+                or n < self.settings.count
             ]
         except Exception:
-            items = self.api(
-                "polymer/web-dynamic/v1/feed/space", host_mid=mid, offset=""
-            )["items"]
-            return [
-                v["modules"]["module_dynamic"]["major"]["archive"]["bvid"]
-                for v in items
-                if v["type"] == "DYNAMIC_TYPE_AV"
+            items = self.api("polymer/web-dynamic/v1/feed/space", True, host_mid=mid)[
+                "items"
             ]
+            ids = []
+            for row in items:
+                if row["type"] != "DYNAMIC_TYPE_AV":
+                    continue
+                modules = row.get("modules") or {}
+                major = (modules.get("module_dynamic") or {}).get("major") or {}
+                vid = (major.get("archive") or {}).get("bvid")
+                date = (modules.get("module_author") or {}).get("pub_ts", 0)
+                if vid and (
+                    len(ids) < self.settings.count
+                    or (
+                        hasattr(self, "last_seen") and date > self.last_seen.timestamp()
+                    )
+                ):
+                    ids.append(vid)
+            if not ids and hasattr(self, "last_seen"):
+                raise ValueError("empty video list")
+            return ids
+
+    def search_recent(self, creator):
+        """Use public video search if the uploader's space is unavailable."""
+        if not creator.name or creator.name == f"UID {creator.sourceId}":
+            raise ValueError("creator unavailable")
+        page = self.api(
+            "web-interface/wbi/search/type",
+            True,
+            search_type="video",
+            order="pubdate",
+            keyword=creator.name,
+            page=1,
+        )
+        ids = []
+        for row in page.get("result") or []:
+            if str(row.get("mid")) != creator.sourceId:
+                continue
+            vid = row.get("bvid") or ""
+            if not re.fullmatch(r"BV[a-zA-Z0-9]{10}", vid) or vid in ids:
+                continue
+            if len(ids) < self.settings.count or (
+                hasattr(self, "last_seen")
+                and row.get("pubdate", 0) > self.last_seen.timestamp()
+            ):
+                ids.append(vid)
+        if not ids:
+            raise ValueError("no matching videos")
+        return ids
 
     def transcript(self, vid, cid, view):
         tracks = (view.get("subtitle") or {}).get("list") or []
@@ -210,7 +254,10 @@ class BilibiliAdapter(SourceAdapter):
         return ""
 
     def fetch_recent(self, sub, limit, existing_quality):
-        videos = self.recent(sub.sourceId)
+        try:
+            videos = self.recent(sub.sourceId)
+        except (httpx.HTTPError, KeyError, ValueError, TypeError):
+            videos = self.search_recent(sub)
         result = []
         failed = 0
         for vid in list(dict.fromkeys(videos))[
@@ -227,6 +274,7 @@ class BilibiliAdapter(SourceAdapter):
                 continue
             owner = view["owner"]
             if str(owner["mid"]) != sub.sourceId:
+                failed += 1
                 continue
             sub.name = owner["name"]
             sub.avatar = https(owner.get("face"))

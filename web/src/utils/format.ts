@@ -51,6 +51,20 @@ export function note(i: Item) {
       i.sourceQualityLabel,
     s.tldr,
     s.keyTakeaways.map((v) => "- " + v).join("\n"),
+    ...(s.analysis ?? []).map((a) =>
+      [
+        "## " + a.topic + (a.timestamp ? " · " + a.timestamp : ""),
+        a.evidence,
+        a.explanation,
+        a.implication,
+        a.caveat,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+    ),
+    s.watchFor?.length
+      ? "## 后续观察\n\n" + s.watchFor.map((x) => "- " + x).join("\n")
+      : "",
     s.chapters
       .map(
         (c) =>
@@ -81,6 +95,8 @@ export const digest = (b: Briefing, items: Item[]) =>
         h.topic +
         "\n\n" +
         h.summary +
+        (h.whyItMatters ? "\n\n" + h.whyItMatters : "") +
+        (h.watchFor ? "\n\n后续观察 · " + h.watchFor : "") +
         "\n\n" +
         items
           .filter((i) => h.relatedItemIds.includes(i.id))

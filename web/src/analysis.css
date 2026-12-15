@@ -1,0 +1,161 @@
+.pairBox {
+  border-bottom: 1px solid var(--line);
+  padding: 0 0 15px;
+  margin-bottom: 17px;
+}
+.pairBox summary {
+  font-weight: 600;
+}
+.briefSection + .briefSection {
+  border-top: 1px solid var(--line);
+  margin-top: 13px;
+  padding-top: 4px;
+}
+.briefSection .headline {
+  align-items: flex-start;
+  font-size: 14px;
+  line-height: 1.8;
+}
+.briefSection .headline svg {
+  margin-top: 5px;
+}
+.briefSection .headline > span:first-child {
+  min-width: 5em;
+  font-weight: 650;
+}
+.briefSection .headline > span:nth-child(2) {
+  flex: 1;
+  color: var(--ink);
+}
+.briefSection .headline:hover > span {
+  color: var(--accent);
+}
+.briefSection p.why,
+.briefSection p.watch {
+  font-size: 13px;
+  line-height: 1.85;
+  margin: 6px 0 0;
+  padding-left: calc(70px + 9px);
+}
+.briefSection p.watch {
+  color: var(--muted);
+}
+.briefSection p.watch b {
+  margin-right: 7px;
+  font-size: 12px;
+  color: var(--accent);
+}
+.briefLinks {
+  margin-top: 7px;
+  padding-left: 79px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.argument {
+  display: block;
+  width: 100%;
+  padding: 14px 17px;
+  margin: 15px 0;
+  text-align: left;
+  line-height: 1.85;
+  font-size: 14px;
+  color: var(--text);
+  border-radius: 12px;
+  background: var(--bg);
+  font-weight: 400;
+}
+.argument > span {
+  font-size: 12px;
+  margin-bottom: 5px;
+  font-weight: 650;
+  color: var(--accent);
+}
+.argument svg {
+  margin-left: auto;
+}
+.longread {
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.reason {
+  margin-top: 18px;
+  padding-bottom: 6px;
+}
+.reasonHead {
+  align-items: baseline;
+  margin-bottom: 10px;
+}
+.reasonHead > b {
+  flex: none;
+  font-size: 14px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.reasonHead h4 {
+  font-size: 16px;
+  line-height: 1.65;
+  font-weight: 650;
+}
+.reasonHead a {
+  white-space: nowrap;
+  flex: none;
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 13px;
+  gap: 2px;
+}
+.reason p {
+  margin: 10px 0;
+  line-height: 1.9;
+}
+.reason p strong {
+  margin-right: 8px;
+  color: var(--ink);
+}
+.reason .limits {
+  font-size: 14px;
+  border-left: 2px solid var(--border);
+  padding-left: 12px;
+  color: var(--muted);
+}
+.follow {
+  margin: 18px 0;
+  background: var(--bg);
+  padding: 16px 18px;
+  border-radius: 12px;
+}
+.follow h3 {
+  font-size: 16px;
+  margin: 0 0 7px;
+}
+.follow ul {
+  margin: 0;
+}
+@media (max-width: 590px) {
+  .briefSection .headline {
+    position: relative;
+    display: block;
+    text-align: left;
+  }
+  .briefSection .headline > span:first-child {
+    display: block;
+    max-width: none;
+  }
+  .briefSection .headline svg {
+    position: absolute;
+    right: 0;
+    top: 0;
+  }
+  .briefSection p.why,
+  .briefSection p.watch,
+  .briefLinks {
+    padding-left: 0;
+  }
+  .argument {
+    font-size: 13px;
+    padding: 12px 14px;
+  }
+  .reason p {
+    font-size: 14px;
+  }
+}

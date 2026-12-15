@@ -13,6 +13,9 @@ type Props = {
   pick: () => Promise<void>;
   folder: boolean;
   disconnectFolder: () => void;
+  reader: string;
+  pairDevice: (code: string) => Promise<void>;
+  unpair: () => Promise<void>;
 };
 export function SettingsModal({
   binding,
@@ -22,6 +25,9 @@ export function SettingsModal({
   pick,
   folder,
   disconnectFolder,
+  reader,
+  pairDevice,
+  unpair,
 }: Props) {
   const [b, set] = useState<Binding>(
     binding || { repo: "", branch: "main", token: "" },
@@ -29,6 +35,52 @@ export function SettingsModal({
   const [message, error] = useState("");
   const [working, wait] = useState(false);
   const [persist, retain] = useState(false);
+  const [code, setCode] = useState("");
+  if (reader)
+    return (
+      <Dialog title="私人阅读" close={close}>
+        <h3 className="row">
+          <LockKeyhole size={18} />
+          已连接云端晨报
+        </h3>
+        <p className="help">
+          当前设备可以阅读订阅和晨报。北京时间 01:15、08:45、20:45
+          自动抓取，打开页面时获取最新结果。
+        </p>
+        <SiteLink
+          cls="btn primary"
+          href={
+            "https://github.com/" +
+            reader +
+            "/edit/main/config/subscriptions.json"
+          }
+        >
+          在私有仓库管理订阅
+        </SiteLink>
+        <p className="help">
+          编辑需要登录
+          GitHub。保存后会自动同步。收藏和已读状态保存在当前浏览器。
+        </p>
+        <SiteLink
+          cls="subtle"
+          href={
+            "https://github.com/" +
+            reader +
+            "/actions/workflows/sync-and-deploy.yml"
+          }
+        >
+          查看云端任务
+        </SiteLink>
+        <div className="end row">
+          <button className="btn ghost" onClick={unpair}>
+            移除此设备的阅读权限
+          </button>
+        </div>
+        <p className="help">
+          断开会清除此浏览器保存的配对密钥和缓存。妥善保管配对二维码，持有者可读取晨报。
+        </p>
+      </Dialog>
+    );
   async function submit(next?: Binding) {
     wait(true);
     error("");
@@ -54,6 +106,40 @@ export function SettingsModal({
     );
   return (
     <Dialog title="设置" close={close}>
+      {!local && !binding && (
+        <details className="pairBox">
+          <summary>配对私人阅读设备</summary>
+          <p className="help">
+            用系统相机扫描私人二维码即可连接，也可以粘贴配对码。请仅在自己的设备上操作。
+          </p>
+          <label className="field">
+            阅读配对码
+            <input
+              type="password"
+              autoComplete="off"
+              placeholder="请输入配对码或粘贴配对链接"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+            />
+          </label>
+          <button
+            className="btn primary"
+            disabled={!code || working}
+            onClick={async () => {
+              wait(true);
+              try {
+                await pairDevice(code);
+              } catch {
+                error("配对失败，请检查配对码和网络。");
+              } finally {
+                wait(false);
+              }
+            }}
+          >
+            连接并记住此设备
+          </button>
+        </details>
+      )}
       {canPick && !binding && !local && (
         <div className="folderOption">
           <button

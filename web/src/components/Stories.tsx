@@ -84,7 +84,8 @@ export function DailyBriefingCard({
           aria-expanded={open}
         >
           <Sunrise />
-          {b.generatedBy === "model" ? "今日 AI 晨报" : "今日动态速览"}
+          {b.date === day() ? "今日" : b.date.slice(5).replace("-", "/") + " "}
+          {b.generatedBy === "model" ? " AI 晨报" : "动态速览"}
           <ChevronDown size={17} className={open ? "" : "-rotate-90"} />
         </button>
         <button
@@ -101,15 +102,34 @@ export function DailyBriefingCard({
           <h2>{b.headline}</h2>
           <p>{b.overview}</p>
           {b.highlights.map((h, k) => (
-            <button
-              key={k}
-              className="row headline"
-              onClick={() => locate(h.relatedItemIds[0])}
-            >
-              <span>{h.topic}</span>
-              <span>{h.summary}</span>
-              <ChevronRight size={15} />
-            </button>
+            <div key={k} className="briefSection">
+              <button
+                className="row headline"
+                onClick={() => locate(h.relatedItemIds[0])}
+              >
+                <span>{h.topic}</span>
+                <span>{h.summary}</span>
+                <ChevronRight size={15} />
+              </button>
+              {h.whyItMatters && <p className="why">{h.whyItMatters}</p>}
+              {h.watchFor && (
+                <p className="watch">
+                  <b>关注</b>
+                  {h.watchFor}
+                </p>
+              )}
+              {h.relatedItemIds.length > 1 && (
+                <div className="row briefLinks">
+                  {items
+                    .filter((i) => h.relatedItemIds.includes(i.id))
+                    .map((i) => (
+                      <button key={i.id} onClick={() => locate(i.id)}>
+                        {i.creatorName} ↗
+                      </button>
+                    ))}
+                </div>
+              )}
+            </div>
           ))}
         </>
       )}
@@ -203,6 +223,50 @@ function Points({ item: i }: { item: Item }) {
     </>
   );
 }
+function Analysis({ item: i }: { item: Item }) {
+  const s = i.summary;
+  if (!s.analysis?.length) return null;
+  return (
+    <section className="longread">
+      <h3>深度解读</h3>
+      {s.analysis.map((a, n) => (
+        <section className="reason" key={n}>
+          <div className="row reasonHead">
+            <b>{String(n + 1).padStart(2, "0")}</b>
+            <h4>{a.topic}</h4>
+            {a.seconds != null && a.timestamp && !i.id.startsWith("demo:") && (
+              <SiteLink href={jump(i, a.seconds)}>{a.timestamp}</SiteLink>
+            )}
+          </div>
+          <p>{a.evidence}</p>
+          <p>{a.explanation}</p>
+          {a.implication && (
+            <p>
+              <strong>影响</strong>
+              {a.implication}
+            </p>
+          )}
+          {a.caveat && (
+            <p className="limits">
+              <strong>适用范围</strong>
+              {a.caveat}
+            </p>
+          )}
+        </section>
+      ))}
+      {!!s.watchFor?.length && (
+        <section className="follow">
+          <h3>后续观察</h3>
+          <ul>
+            {s.watchFor.map((x, n) => (
+              <li key={n}>{x}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </section>
+  );
+}
 export function FeedCard(
   p: Actions & {
     tag: (t: string) => void;
@@ -237,6 +301,15 @@ export function FeedCard(
         <h2>{i.title}</h2>
       </button>
       <Points item={i} />
+      {!!i.summary.analysis?.length && (
+        <button className="argument" onClick={p.detail}>
+          <span className="row">
+            深入看 · {i.summary.analysis.length} 个主题
+            <ChevronRight size={15} />
+          </span>
+          {i.summary.analysis[0].explanation}
+        </button>
+      )}
       <div className="row flex-wrap tags">
         {i.summary.tags.map((t) => (
           <button key={t} onClick={() => p.tag(t)}>
@@ -266,6 +339,7 @@ export function DetailDrawer(p: Actions & { close: () => void }) {
           {platformName[i.platform]}
         </small>
         <Points item={i} />
+        <Analysis item={i} />
         {s.chapters.length > 0 && (
           <>
             <h3>章节速览</h3>

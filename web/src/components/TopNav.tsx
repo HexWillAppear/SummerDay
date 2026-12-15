@@ -22,6 +22,7 @@ type Props = {
   busy: boolean;
   menu: () => void;
   showMenu: boolean;
+  paired: boolean;
 };
 export function TopNav(p: Props) {
   return (
@@ -64,12 +65,12 @@ export function TopNav(p: Props) {
         <div className="row navActions">
           <button className="btn primary" onClick={p.add}>
             <Plus />
-            添加订阅
+            {p.paired ? "管理订阅" : "添加订阅"}
           </button>
           <button
             className="icon"
-            aria-label="立即同步"
-            title="立即同步"
+            aria-label={p.paired ? "刷新云端动态" : "立即同步"}
+            title={p.paired ? "刷新云端动态" : "立即同步"}
             onClick={p.sync}
             disabled={p.busy}
           >

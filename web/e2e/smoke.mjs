@@ -13,13 +13,33 @@ try {
     p.getByRole("button", { name, exact: true }).first().click();
   await p.goto(base);
   await p.locator(".hero").waitFor();
+  await p
+    .getByText("用于订阅播客类型视频并自动总结推送", { exact: true })
+    .waitFor();
   await click("体验示例动态");
   await p.locator("article").first().waitFor();
   assert.equal(await p.locator("article").count(), 4);
+  const first = p.locator("article").first();
+  await first.scrollIntoViewIfNeeded();
+  const read = first.getByRole("button", { name: "已读", exact: true });
+  await read.waitFor();
+  assert.equal(
+    await p
+      .locator("article")
+      .last()
+      .getByRole("button", { name: "标为已读", exact: true })
+      .count(),
+    1,
+  );
+  await read.click();
+  await first.getByRole("button", { name: "标为已读", exact: true }).waitFor();
   await click("收藏");
   await click("深度精读");
+  await p.getByText("深度解读", { exact: true }).waitFor();
+  await p.getByText("后续观察", { exact: true }).waitFor();
   await p.getByText("章节速览").waitFor();
   await p.keyboard.press("Escape");
+  await first.getByRole("button", { name: "标为已读", exact: true }).waitFor();
   await p.keyboard.press("Control+k");
   await p.keyboard.type("xyz-no-match");
   await p.locator(".nothing").waitFor();
@@ -68,7 +88,7 @@ try {
   assert.equal(await p.locator("article").count(), 2);
   assert.deepEqual(errors, []);
   console.log(
-    "Passed empty state, demo, notes, search, favorites, import/export, theme and responsive layout",
+    "Passed empty state, demo, read-on-exposure, manual unread, analysis, search, favorites, import/export, theme and responsive layout",
   );
 } finally {
   await browser.close();

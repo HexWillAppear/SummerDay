@@ -1,12 +1,15 @@
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+
+import httpx
 
 from .adapters.bilibili import BilibiliAdapter
 from .adapters.xiaoyuzhou import XiaoyuzhouAdapter
 from .models import RANK, Creator, now
 from .notifier import notify
 from .storage import better, load, save
-from .summarizer import Summarizer
+from .summarizer import SUMMARY_VERSION, Summarizer
 
 ADAPTERS = {"xiaoyuzhou": XiaoyuzhouAdapter, "bilibili": BilibiliAdapter}
 
@@ -18,7 +21,8 @@ def sync(settings):
     quality = {
         k: RANK[v.sourceQuality]
         for k, v in items.items()
-        if not settings.key or v.generatedBy == "model"
+        if not settings.key
+        or (v.generatedBy == "model" and v.summaryVersion >= SUMMARY_VERSION)
     }
     creators = {}
     events = []
@@ -46,8 +50,17 @@ def sync(settings):
             rows = adapter.fetch_recent(creator, settings.count, quality)
             fresh.update({r.id: r for r in rows})
             event["count"] = len(rows)
-        except Exception:
+        except Exception as exc:
             event["state"] = "error"
+            # Keep diagnostics useful without including URLs, cookies or user IDs.
+            if isinstance(exc, httpx.HTTPStatusError):
+                event["reason"] = "HTTP " + str(exc.response.status_code)
+            elif isinstance(exc, ValueError) and re.fullmatch(
+                r"platform code -?\d+", str(exc)
+            ):
+                event["reason"] = str(exc)
+            else:
+                event["reason"] = type(exc).__name__
         finally:
             adapter.close()
         creators[creator.id] = creator
@@ -56,8 +69,14 @@ def sync(settings):
     items = {k: v for k, v in items.items() if v.creatorId in creators}
     ai = Summarizer(settings)
     updates = 0
+    eligible = [
+        row
+        for row in fresh.values()
+        if row.id not in items
+        or RANK[row.sourceQuality] >= RANK[items[row.id].sourceQuality]
+    ]
     with ThreadPoolExecutor(max_workers=3) as pool:
-        for new in pool.map(ai.item, fresh.values()):
+        for new in pool.map(ai.item, eligible):
             if better(items.get(new.id), new):
                 items[new.id] = new
                 updates += 1

@@ -78,6 +78,16 @@ class Chapter(BaseModel):
     summary: str = ""
 
 
+class Analysis(BaseModel):
+    topic: str = Field(min_length=1, max_length=90)
+    evidence: str = Field(min_length=1)
+    explanation: str = Field(min_length=1)
+    implication: str = ""
+    caveat: str = ""
+    timestamp: str = ""
+    seconds: int | None = None
+
+
 class Summary(BaseModel):
     tldr: str = Field(min_length=1)
     keyTakeaways: list[str] = []
@@ -85,6 +95,8 @@ class Summary(BaseModel):
     quotes: list[str] = []
     insight: str = ""
     tags: list[str] = []
+    analysis: list[Analysis] = []
+    watchFor: list[str] = []
 
 
 class Story(BaseModel):
@@ -119,12 +131,15 @@ class Item(Story):
     transcriptExcerpt: str = ""
     summary: Summary
     generatedBy: Literal["model", "extract"]
+    summaryVersion: int = 1
 
 
 class Highlight(BaseModel):
     topic: str
     summary: str
     relatedItemIds: list[str]
+    whyItMatters: str = ""
+    watchFor: str = ""
 
 
 class Briefing(BaseModel):

@@ -60,7 +60,7 @@ export function EmptyOnboarding({
             ? connected
               ? "同步后，你可以在这里查看最新内容和每日晨报。"
               : "已保存在此浏览器，连接 GitHub 私有仓库即可自动更新。"
-            : "把小宇宙播客和 B 站视频汇聚在一起，每天读一份 AI 晨报。"}
+            : "用于订阅播客类型视频并自动总结推送"}
         </p>
         <div className="row heroActions">
           {has ? (

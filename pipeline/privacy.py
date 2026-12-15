@@ -7,7 +7,7 @@ import subprocess
 from .config import PERSONAL, ROOT
 
 BLOCKED = re.compile(
-    r"(^|/)(api\.txt|\.env(?!\.example$)(\..*)?|[^/]+\.local\.[^/]+|[^/]*\.(?:key|pem)|\.cache|\.private|local)(/|$)",
+    r"(^|/)(api\.txt|pair\.png|\.env(?!\.example$)(\..*)?|[^/]+\.local\.[^/]+|[^/]*\.(?:key|pem)|\.cache|\.private|local)(/|$)",
     re.IGNORECASE,
 )
 TOKEN = re.compile(
@@ -25,6 +25,9 @@ def private_strings():
     path = ROOT / "api.txt"
     if path.exists():
         values.extend(path.read_text(encoding="utf-8-sig").splitlines()[1:])
+    pair = ROOT / ".private/pair.key"
+    if pair.exists():
+        values.append(pair.read_text(encoding="ascii").strip())
     return [s.strip().encode() for s in values if len(s.strip()) >= 4]
 
 
@@ -35,6 +38,10 @@ def check(name, content, private, public):
         )
     if (
         BLOCKED.search(name)
+        or re.search(
+            rb"-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----|#pair=[A-Za-z0-9_-]{43}",
+            content,
+        )
         or TOKEN.search(content)
         or any(secret in content for secret in private)
     ):

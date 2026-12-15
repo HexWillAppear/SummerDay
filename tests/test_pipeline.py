@@ -16,6 +16,41 @@ P = "a" * 24
 V = "BV1abcdefghj"
 
 
+def test_search_fallback_verifies_both_author_ids(settings, monkeypatch):
+    adapter = BilibiliAdapter(settings)
+    creator = Creator(platform="bilibili", sourceId="123", name="example")
+    viewed = []
+
+    def api(path, *args, **params):
+        if path.startswith(("space/", "polymer/")):
+            raise ValueError("source unavailable")
+        if path == "web-interface/wbi/search/type":
+            assert params["order"] == "pubdate" and params["keyword"] == creator.name
+            return {
+                "result": [
+                    {"mid": 321, "bvid": V[:-1] + "x"},
+                    {"mid": 123, "bvid": V[:-1] + "y"},
+                    {"mid": 123, "bvid": V},
+                    {"mid": 123, "bvid": V},
+                ]
+            }
+        assert path == "web-interface/view"
+        vid = params["bvid"]
+        viewed.append(vid)
+        return {
+            "owner": {"mid": 123 if vid == V else 456, "name": "example"},
+            "title": "title",
+            "pubdate": 1700000000,
+            "duration": 100,
+            "is_upower_preview": True,
+        }
+
+    monkeypatch.setattr(adapter, "api", api)
+    assert [c.sourceId for c in adapter.fetch_recent(creator, 3, {})] == [V]
+    assert viewed == [V[:-1] + "y", V]
+    adapter.close()
+
+
 @pytest.mark.parametrize(
     "flags",
     [
