@@ -1,0 +1,28 @@
+name: Privacy and tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Scan tracked files, index and reachable history
+        env:
+          PERSONAL: ${{ github.event.repository.private }}
+        run: |
+          if [ "$PERSONAL" = true ]; then
+            python -m pipeline.main audit-privacy --personal
+          else
+            python -m pipeline.main audit-privacy
+          fi
+      - run: python -m pytest -q

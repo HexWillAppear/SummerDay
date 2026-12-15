@@ -1,0 +1,127 @@
+name: SummerDay
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['data/generated/**']
+  workflow_dispatch:
+  schedule:
+    - cron: '15 17 * * *'
+    - cron: '45 0 * * *'
+    - cron: '45 12 * * *'
+
+permissions:
+  contents: read
+concurrency:
+  group: summerday-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pages:
+    if: ${{ !github.event.repository.private && github.event_name != 'schedule' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pipeline.main audit-privacy
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci && npm test && npm run build
+        working-directory: web
+      - run: python -m pipeline.main audit-privacy --dist
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/dist
+      - id: publish
+        uses: actions/deploy-pages@v5
+
+  # A public template has no personal state. Never send its data to a model.
+  check-empty:
+    if: ${{ !github.event.repository.private && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          assert not json.loads(Path('config/subscriptions.json').read_bytes())['subscriptions']
+          feed=json.loads(Path('web/public/data/feed.json').read_bytes())
+          assert not any(feed[k] for k in ('creators','items','dailyBriefings','archiveMonths'))
+          PY
+
+  sync:
+    if: ${{ github.event.repository.private && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pipeline.main audit-privacy --personal
+      - name: Refresh private feed
+        id: refresh
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_MODEL: ${{ secrets.LLM_MODEL || vars.LLM_MODEL }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL || vars.LLM_BASE_URL }}
+          BILI_SESSDATA: ${{ secrets.BILI_SESSDATA }}
+          ASR_ENABLED: ${{ secrets.ASR_ENABLED || vars.ASR_ENABLED }}
+          ASR_API_KEY: ${{ secrets.ASR_API_KEY }}
+          ASR_BASE_URL: ${{ secrets.ASR_BASE_URL || vars.ASR_BASE_URL }}
+          ASR_MODEL: ${{ secrets.ASR_MODEL || vars.ASR_MODEL }}
+          ASR_MAX_MINUTES: ${{ secrets.ASR_MAX_MINUTES || vars.ASR_MAX_MINUTES }}
+          SUBSCRIPTIONS_JSON: ${{ secrets.SUBSCRIPTIONS_JSON }}
+          NOTIFY_PROVIDER: ${{ secrets.NOTIFY_PROVIDER || vars.NOTIFY_PROVIDER }}
+          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
+          NOTIFY_TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_TELEGRAM_CHAT_ID }}
+          SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL }}
+          INITIAL_BACKFILL_COUNT: ${{ secrets.INITIAL_BACKFILL_COUNT || vars.INITIAL_BACKFILL_COUNT }}
+          HOT_FEED_DAYS: ${{ secrets.HOT_FEED_DAYS || vars.HOT_FEED_DAYS }}
+        run: |
+          rc=0
+          python -m pipeline.main sync || rc=$?
+          if [ "$rc" = 2 ]; then echo "partial=true" >> "$GITHUB_OUTPUT"; else exit "$rc"; fi
+      - name: Save only to the private default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/$GITHUB_REPOSITORY --jq .private)" = true
+          git add -f -- data/generated
+          python -m pipeline.main audit-privacy --personal
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "chore: refresh private feed"
+            git push origin HEAD:"$GITHUB_REF"
+          fi
+      - if: steps.refresh.outputs.partial == 'true'
+        run: |
+          echo "::warning::Some sources failed. Existing articles were retained."

@@ -30,7 +30,9 @@ def private_strings():
 
 def check(name, content, private, public):
     if name == ".env.example":
-        content = re.sub(rb"(?m)^LLM_API_KEY=" + rb"your_api_key_here\r?$", b"", content)
+        content = re.sub(
+            rb"(?m)^LLM_API_KEY=" + rb"your_api_key_here\r?$", b"", content
+        )
     if (
         BLOCKED.search(name)
         or TOKEN.search(content)

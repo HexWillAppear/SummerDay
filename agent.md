@@ -1,5 +1,7 @@
 # SummerDay — Commercial Product Specification & Agent Execution Contract (`agent.md`)
 
+> 上线后的配置以 [README](./README.md) 为准。隐私设计已收紧，公开 Pages 只部署空骨架与示例。个人数据由本机或私有仓库生成，私有仓库通过授权 API 读取，不发布为 Pages。仓库令牌默认只保存在页面内存中。DeepSeek 默认调用名为 `deepseek-flash`。
+
 > **SummerDay** 是一款面向深度内容消费者的开源、商业化质感 **AI 每日订阅信息流（Feed）与晨报产品**。
 > 它聚合 **小宇宙播客** 与 **B站博主** 的最新内容，通过分层字幕/音频转写与大语言模型深度提炼，在 GitHub Pages 上呈现类 B站动态页的精致三栏 Feed 流与「今日 AI 晨报」，并支持网页端在线订阅导入、即时全文搜索与零后端隐私隔离自部署。
 >
