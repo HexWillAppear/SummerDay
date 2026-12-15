@@ -1,120 +1,123 @@
-# SummerDay — Agent Specification & Commercial Architecture (`agent.md`)
+# SummerDay — Commercial Product Specification & Agent Execution Contract (`agent.md`)
 
 > **SummerDay** 是一款面向深度内容消费者的开源、商业化质感 **AI 每日订阅信息流（Feed）与晨报产品**。
 > 它聚合 **小宇宙播客** 与 **B站博主** 的最新内容，通过分层字幕/音频转写与大语言模型深度提炼，在 GitHub Pages 上呈现类 B站动态页的精致三栏 Feed 流与「今日 AI 晨报」，并支持网页端在线订阅导入、即时全文搜索与零后端隐私隔离自部署。
+>
+> **开源仓库**：`https://github.com/HexWillAppear/SummerDay.git`
 
 ---
 
-## 1. 产品定位与核心价值（Commercial Product Vision）
+## 1. 产品定位与商业化设计原则
 
 ### 1.1 目标痛点
-1. **信息过载与时间碎片化**：晨间播客（30~60 分钟）和 B站深度长视频（15~90 分钟）信息密度高，但通勤/工作间隙难以完整听完或看完。
-2. **多平台割裂**：小宇宙与 B站分属不同 App，缺少统一的「今日动态总览」与跨源搜索能力。
-3. **开源工具隐私与部署门槛**：传统静态抓取项目要么把私人订阅硬编码在开源库里，要么要求维护复杂服务器。
+1. **长内容消费成本高**：晨间播客（30~60 分钟）和 B站深度长视频（15~90 分钟）信息密度高，通勤与工作间隙难以完整听完或看完。
+2. **多平台动态割裂**：小宇宙与 B站分属独立生态，缺少统一的「今日动态 Feed 流」与跨平台全文搜索能力。
+3. **开源抓取工具的隐私与运维痛点**：传统开源脚本常把个人订阅和密钥写死在仓库里，或强依赖自建服务器，难以面向普通用户开箱即用。
 
-### 1.2 核心差异化设计
-- **零后端成本 + 彻底隐私隔离**：采用 `GitHub Template + Private/Personal Repo 自部署` 架构；开源主仓库 `HexWillAppear/SummerDay` 永远保持零密钥、零私人订阅；新用户进入页面看到精致的空状态引导页 + 一键体验内置中性 Demo 数据。
-- **贴合作息的错峰调度**：针对「B站博主普遍在凌晨 00:00 附近更新」和「小宇宙早播客在 07:00~08:30 更新」的真实内容供给节奏，采用三档北京时间错峰定时刷新（`01:15`、`08:45`、`20:45` UTC+8），兼顾清晨一次看完与全天补漏。
-- **商业级「渐进式阅读」卡片**：Feed 卡片默认只展示最关键的「一句话结论（TL;DR）+ 3~5 条要点 + 话题标签 + 数据源质量徽章（官方字幕 / 全文转录 / 简介解析）」，点击展开精读抽屉可查看「可空降时间戳的章节大纲 + 金句与关键数据 + 原始简介」，顶部聚合生成「今日 AI 晨报」。
-- **类 B站动态页的高效浏览体验**：三栏响应式布局 + 顶部圆形博主更新头像栏 + `Ctrl/Cmd + K` 毫秒级中文模糊搜索 + 智能链接解析/批量粘贴/JSON & OPML 导入导出 + 网页端通过 GitHub PAT 直接保存订阅并触发 Actions 同步。
+### 1.2 核心产品亮点
+- **零后端成本 + 彻底隐私隔离**：采用 `GitHub Template + Private/Personal Repo 自部署` 架构；开源仓库 `SummerDay` 永远保持零密钥、零私人订阅；新用户首次打开页面即进入清爽引导页（提示添加第一位博主开始使用），并支持一键加载纯前端内置中性 Demo 数据 3 秒体验完整效果。
+- **贴合真实供给作息的错峰刷新**：针对「B站博主普遍在凌晨 00:00 附近更新」与「小宇宙早播客在 07:00~08:30 更新」的节奏，配置北京时间三档错峰定时刷新（`01:15`、`08:45`、`20:45` UTC+8），避开 GitHub Actions 整点队列拥堵。
+- **商业级「渐进式阅读」与每日 AI 晨报**：Feed 卡片默认只呈现高信噪比的「一句话 TL;DR + 3~5 条核心要点 + 标签 + 数据源质量徽章（官方字幕 / 全文转录 / 简介解析）」，点击展开精读抽屉查看「可空降时间戳的章节大纲 + 金句与关键数据 + 原始简介」；顶部自动聚合当日跨源「今日 AI 晨报」。
+- **类 B站动态页的现代体验**：三栏响应式布局 + 顶部圆形博主更新头像栏 + `Ctrl/Cmd + K` 毫秒级中文模糊搜索 + 智能链接解析/多行批量/JSON & OPML 导入导出 + 网页端绑定 GitHub PAT 直接更新订阅并触发 Actions 同步 + 浅色/深色主题切换。
+- **可选零负担晨报推送**：每日早报生成后，如配置了 Webhook Secret（支持飞书 / 钉钉 / 企业微信 / Bark / Telegram / 通用 Webhook），自动推送今日提要与页面直达链接；未配置则静默跳过。
 
 ---
 
 ## 2. 系统总体架构
 
 ```text
-┌─────────────────────────────────────────────────────────────────────────┐
-│                       GitHub Actions (Automated Engine)                 │
-│  Cron (UTC+8): 01:15 (B站深夜档) / 08:45 (早播客+晨报档) / 20:45 (晚间补漏) │
-│  Trigger: schedule | workflow_dispatch (Web UI 触发) | push             │
-├─────────────────────────────────────────────────────────────────────────┤
-│  1. Config Loader (Secrets SUBSCRIPTIONS_JSON > config/subscriptions)   │
-│  2. Plugin Adapters: XiaoyuzhouAdapter | BilibiliAdapter (+ extensible) │
-│  3. Tiered Transcript Extractor:                                        │
-│       - B站: WBI + SESSDATA 官方 AI/CC 字幕 -> 降级 Audio ASR -> 简介     │
-│       - 小宇宙: __NEXT_DATA__ Shownotes + 可选云端 ASR -> 优雅降级简介    │
-│  4. OpenAI-Compatible LLM Summarizer (结构化 JSON 卡片 + 今日 AI 晨报)    │
-│  5. Incremental Storage: ID 去重 + 30天热数据 feed.json + 按月归档        │
-│  6. Optional Webhook Notifier (飞书 / 钉钉 / 企微 / Bark / Telegram)      │
-└───────────────────────────────┬─────────────────────────────────────────┘
-                                │ Build & Deploy (Static Bundle)
-                                ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│                   GitHub Pages (React + Vite + Tailwind)                │
-│  - 三栏 B站动态式 Feed UI (浅色/深色主题, 移动端自适应)                    │
-│  - Fuse.js 全局即时搜索 (Ctrl+K) + 多维筛选 (博主/平台/标签/未读/收藏)     │
-│  - 渐进式卡片 + 精读详情抽屉 (支持 B站 ?t=seconds 时间轴空降)              │
-│  - 添加/导入订阅弹窗 (智能链接识别 / 多行批量 / JSON / OPML)               │
-│  - GitHub PAT 同步面板 (网页端直接更新仓库 subscriptions.json 并触发同步)   │
-│  - 空状态引导页 + 「加载体验预览数据」(纯前端内置中性样例)                 │
-└─────────────────────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────┐
+│                     GitHub Actions (Automated Engine)                      │
+│  Cron (UTC+8): 01:15 (B站深夜档) / 08:45 (早播客+晨报档) / 20:45 (晚间补漏)  │
+│  Trigger: schedule | workflow_dispatch (Web UI 触发) | push                │
+├────────────────────────────────────────────────────────────────────────────┤
+│  1. Config Loader (Secrets SUBSCRIPTIONS_JSON > config/subscriptions.json) │
+│  2. Plugin Adapters: XiaoyuzhouAdapter | BilibiliAdapter (+ extensible)    │
+│  3. Tiered Transcript Extractor:                                           │
+│       - B站: WBI + SESSDATA 官方 AI/CC 字幕 -> 可选 Audio ASR -> 简介降级    │
+│       - 小宇宙: __NEXT_DATA__ Shownotes + 可选云端 ASR -> 简介优雅降级       │
+│  4. OpenAI-Compatible LLM Summarizer (结构化 JSON 卡片 + 今日 AI 晨报)       │
+│  5. Incremental Storage: ID 去重 + 30天热 feed.json + 按月归档 archive/     │
+│  6. Optional Webhook Notifier (飞书 / 钉钉 / 企微 / Bark / Telegram)        │
+└──────────────────────────────────┬─────────────────────────────────────────┘
+                                   │ Vite Build & Deploy (Static Bundle)
+                                   ▼
+┌────────────────────────────────────────────────────────────────────────────┐
+│                   GitHub Pages (React + Vite + Tailwind)                   │
+│  - 三栏 B站动态式 Feed UI (浅色/深色主题, 移动端自适应)                       │
+│  - Fuse.js 全局即时搜索 (Ctrl+K) + 多维筛选 (博主/平台/标签/未读/收藏)        │
+│  - 渐进式卡片 + 精读详情抽屉 (支持 B站 ?t=seconds 时间轴空降)                 │
+│  - 添加/导入订阅弹窗 (智能链接识别 / 多行批量 / JSON / OPML)                  │
+│  - GitHub PAT 同步面板 (网页端直接提交 subscriptions.json 并触发 Actions)     │
+│  - 新用户空状态引导页 + 「加载体验预览数据」(纯前端内置中性样例)               │
+└────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 3. 目录结构规范
+## 3. 仓库目录结构规范
 
 ```text
 SummerDay/
-├── agent.md                          # 本文档：产品与架构契约
-├── README.md                         # 开源项目商业化说明与 3 分钟部署指南
+├── agent.md                          # 产品与架构契约（本文档）
+├── README.md                         # 开源商业化介绍 + 3 分钟自部署指南
 ├── .gitignore                        # 严格屏蔽 api.txt / .env / *.local.json
-├── .env.example                      # 环境变量与 Secrets 配置模板
+├── .env.example                      # 环境变量与 GitHub Secrets 配置模板
 ├── environment.yml                   # Conda 虚拟环境定义 (summerday, Python 3.11)
 ├── requirements.txt                  # Python 依赖清单
 ├── config/
 │   ├── subscriptions.json            # 开源仓库默认空列表 {"version": 1, "subscriptions": []}
-│   ├── subscriptions.example.json    # 中性字段示例（不含私人订阅）
+│   ├── subscriptions.example.json    # 中性字段示例（严禁含私人订阅）
 │   └── subscriptions.local.json      # [GITIGNORED] 仅用于本地联调测试
-├── pipeline/                         # Python 抓取、转写、总结与通知引擎
+├── pipeline/                         # Python 抓取、转写、总结、存储与通知引擎
 │   ├── __init__.py
-│   ├── main.py                       # CLI 入口: sync / validate-url / audit-privacy
+│   ├── main.py                       # CLI: sync / resolve / audit-privacy
 │   ├── config.py                     # 环境变量、本地 api.txt 读取与配置解析
-│   ├── models.py                     # Pydantic 数据模型定义
-│   ├── url_parser.py                 # 智能链接解析（小宇宙播客/单集、B站空间/视频/UID）
+│   ├── models.py                     # Pydantic v2 数据模型
+│   ├── url_parser.py                 # 智能链接解析与 OPML 解析
 │   ├── adapters/
 │   │   ├── __init__.py
-│   │   ├── base.py                   # SourceAdapter 统一插件接口（预留 RSS / YouTube）
-│   │   ├── xiaoyuzhou.py             # 小宇宙抓取适配器（__NEXT_DATA__ 解析）
-│   │   └── bilibili.py               # B站抓取适配器（WBI 签名 + 视频列表 + 官方 AI/CC 字幕）
-│   ├── asr.py                        # 可选云端 ASR 引擎（SenseVoice / Groq / OpenAI Whisper）
-│   ├── summarizer.py                 # OpenAI 兼容协议总结器（单条结构化摘要 + 每日晨报）
-│   ├── storage.py                    # 增量去重、30天热 feed.json、按月归档 archive/YYYY-MM.json
-│   └── notifier.py                   # 可选 Webhook 晨报推送（飞书/钉钉/企微/Bark/TG/通用）
+│   │   ├── base.py                   # SourceAdapter 统一插件基类（预留 RSS / YouTube）
+│   │   ├── xiaoyuzhou.py             # 小宇宙适配器（__NEXT_DATA__ + 可选 ASR）
+│   │   └── bilibili.py               # B站适配器（WBI 签名 + 动态降级 + 官方 AI/CC 字幕）
+│   ├── asr.py                        # 可选云端 ASR（OpenAI 兼容 /audio/transcriptions）
+│   ├── summarizer.py                 # OpenAI 兼容 LLM 总结器（单条卡片 + 今日晨报）
+│   ├── storage.py                    # 幂等去重、质量升级、30天热数据与按月归档
+│   └── notifier.py                   # 可选 Webhook 晨报推送
 ├── tests/
-│   └── test_pipeline.py              # 单元测试（URL 解析、去重、归档、隐私审计、OPML）
+│   └── test_pipeline.py              # 核心单元测试（URL/OPML/去重/归档/隐私审计）
 ├── web/                              # React 19 + TypeScript + Vite + Tailwind 前端
 │   ├── package.json
-│   ├── vite.config.ts                # 兼容 GitHub Pages 子路径 (base: './')
+│   ├── vite.config.ts                # base: './' 兼容 GitHub Pages 子路径
 │   ├── index.html
 │   ├── public/data/
-│   │   ├── feed.json                 # 开源仓库默认空状态数据
-│   │   ├── sync-status.json          # 最近同步日志与健康状态
+│   │   ├── feed.json                 # 开源仓库默认空骨架
+│   │   ├── sync-status.json          # 最近一次同步状态与日志
 │   │   └── archive/index.json        # 按月归档索引
 │   └── src/
 │       ├── main.tsx
 │       ├── App.tsx
-│       ├── types/feed.ts             # 与 Python Pydantic 对齐的 TypeScript 类型
-│       ├── data/demoFixture.ts       # 内置中性体验预览数据（零私人信息）
+│       ├── types/feed.ts             # 与 Python Pydantic 严格对齐的 TS 类型
+│       ├── data/demoFixture.ts       # 纯前端内置中性体验预览数据（零私人信息）
 │       ├── utils/
 │       │   ├── urlParser.ts          # 前端实时智能链接识别
-│       │   ├── importExport.ts       # JSON / OPML / 多行链接 / Markdown 导入导出
+│       │   ├── importExport.ts       # JSON / OPML / 多行批量 / Markdown 导出
 │       │   ├── githubSync.ts         # GitHub REST API 客户端（读写订阅 + 触发 Actions）
-│       │   └── format.ts             # 日期分组、时长、时间戳空降链接格式化
+│       │   └── format.ts             # 日期分组、时长、B站时间戳空降链接格式化
 │       └── components/
-│           ├── TopNav.tsx            # 导航栏 + Ctrl+K 搜索 + 操作按钮 + 主题切换
+│           ├── TopNav.tsx            # 顶部栏 + Ctrl+K 搜索 + 主操作 + 主题切换
 │           ├── LeftSidebar.tsx       # 个人状态卡 + 平台/状态筛选 + 博主列表
 │           ├── CreatorStrip.tsx      # B站动态风顶部圆形博主更新快捷条
 │           ├── DailyBriefingCard.tsx # 置顶可折叠「今日 AI 晨报」卡片
 │           ├── FeedCard.tsx          # 渐进式单条总结卡片（含来源质量徽章）
-│           ├── DetailDrawer.tsx      # 精读详情抽屉（时间轴空降/金句/原简介）
-│           ├── RightSidebar.tsx      # 热门标签云 + 阅读与同步统计 + 快捷导出
+│           ├── DetailDrawer.tsx      # 精读抽屉（时间轴空降 / 金句 / 原简介）
+│           ├── RightSidebar.tsx      # 热门标签云 + 阅读与同步状态 + 快捷导出
 │           ├── EmptyOnboarding.tsx   # 新用户空状态引导 + 一键加载体验预览
 │           ├── SubscriptionModal.tsx # 添加/批量导入/管理订阅弹窗
 │           └── SettingsModal.tsx     # GitHub PAT 同步与偏好设置弹窗
 └── .github/workflows/
     ├── sync-and-deploy.yml           # 错峰定时抓取 + 构建 + 部署 GitHub Pages
-    └── privacy-guard.yml             # 自动化隐私与密钥防泄漏检查
+    └── privacy-guard.yml             # 自动化隐私与密钥防泄漏守卫
 ```
 
 ---
@@ -132,10 +135,10 @@ SummerDay/
       "sourceId": "6021f949a789fca4eff4492c",
       "name": "播客名称（可留空，抓取时自动补全）",
       "avatar": "https://...",
-      "bio": "简介",
+      "bio": "节目简介",
       "url": "https://www.xiaoyuzhoufm.com/podcast/6021f949a789fca4eff4492c",
       "enabled": true,
-      "tags": ["早报", "商业"],
+      "tags": ["播客", "科技"],
       "addedAt": "2026-12-15T08:00:00+08:00"
     }
   ]
@@ -150,14 +153,14 @@ SummerDay/
   "timezone": "Asia/Shanghai",
   "creators": [
     {
-      "id": "xiaoyuzhou:...",
-      "platform": "xiaoyuzhou",
-      "sourceId": "...",
-      "name": "...",
+      "id": "bilibili:123456",
+      "platform": "bilibili",
+      "sourceId": "123456",
+      "name": "UP主名",
       "avatar": "https://...",
-      "bio": "...",
-      "url": "https://...",
-      "latestPublishedAt": "2026-12-15T07:05:00+08:00",
+      "bio": "简介",
+      "url": "https://space.bilibili.com/123456",
+      "latestPublishedAt": "2026-12-15T00:05:00+08:00",
       "itemCount": 3
     }
   ],
@@ -206,93 +209,164 @@ SummerDay/
           }
         ],
         "quotes": ["金句或关键数据摘录"],
-        "insight": "商业/认知延伸洞察",
+        "insight": "商业/行业/认知层面的延伸洞察",
         "tags": ["AI", "商业", "效率"]
       },
-      "rawShownotes": "原始简介或时间轴文本（截断保护上限 8000 字）",
-      "transcriptExcerpt": "可选字幕/转写片段预览"
+      "rawShownotes": "原始简介或时间轴文本（截断上限 8000 字）",
+      "transcriptExcerpt": "可选字幕/转写片段预览（截断上限 1200 字）"
     }
   ],
   "archiveMonths": ["2026-11"]
 }
 ```
 
-### 4.3 数据源质量枚举（`sourceQuality`）
-| 值 | 中文徽章 | 含义 |
-|---|---|---|
-| `official_subtitle` | `官方字幕总结` | 通过 B站官方 AI/CC 字幕 API 提取完整字幕后由 LLM 总结 |
-| `asr_transcript` | `全文转录总结` | 通过云端 ASR（SenseVoice / Whisper）完整转写音频后由 LLM 总结 |
-| `shownotes_only` | `简介解析总结` | 基于小宇宙 Shownotes / 时间轴或 B站视频简介深度解析（优雅降级） |
+### 4.3 数据源质量分级（`sourceQuality`）
+| 枚举值 | 中文徽章 | 质量权重 | 说明 |
+|---|---|---:|---|
+| `official_subtitle` | `官方字幕总结` | 3 | 通过 B站官方 AI/CC 字幕 API 提取带时间戳的完整字幕 |
+| `asr_transcript` | `全文转录总结` | 2 | 通过云端 ASR（SenseVoice / Whisper）转写音频流得到全文 |
+| `shownotes_only` | `简介解析总结` | 1 | 基于小宇宙 Shownotes/时间轴或 B站视频简介深度解析（优雅降级） |
 
 ---
 
-## 5. 抓取、转写与 AI 总结技术规格
+## 5. 抓取、转写、AI 总结与存储流水线规格
 
-### 5.1 平台适配器（Plugin `SourceAdapter`）
-- **XiaoyuzhouAdapter（小宇宙）**：
-  - 支持直接解析 `https://www.xiaoyuzhoufm.com/podcast/{pid}` 页面内嵌的 `<script id="__NEXT_DATA__">` JSON，稳定获取播客元信息（名称、头像、简介）与最新单集列表（`eid`、标题、封面、音频 URL、发布时间、时长、Shownotes）。
-  - 若用户输入的是单集链接 `.../episode/{eid}`，自动解析所属 `podcast.pid` 完成反查。
-  - 若 `__NEXT_DATA__` 详情中 Shownotes 截断，按需补充请求单集详情页补全完整 Shownotes 与时间轴。
-- **BilibiliAdapter（B站）**：
-  - 实现完整 **B站 WBI 签名算法**（自动获取 `img_key` / `sub_key` 计算 `w_rid` & `wts`），调用 `x/space/wbi/arc/search` 拉取 UP 主最新投稿，调用 `x/web-interface/view` 获取 `cid`、封面、时长与简介。
-  - 优先在配置了 `BILI_SESSDATA` 时调用 `x/player/wbi/v2` 获取官方 AI 字幕（`ai-zh`）或 CC 字幕 JSON 并格式化为带 `[MM:SS]` 时间戳的全文文本（这正是主流 B站字幕提取浏览器插件的底层原理）。
-  - 针对无 Cookie / 无官方字幕 / 触发风控的视频，提供清晰的日志记录、可选 ASR 降级以及基于简介+元数据的优雅降级，并准确标记 `sourceQuality`。
-  - 支持将任意空间链接 `space.bilibili.com/{uid}`、视频链接 `bilibili.com/video/BV...`（自动反查 UP 主 UID）或纯数字 UID 规范化。
-- **未来扩展**：通过 `adapters/base.py` 的 `SourceAdapter` 抽象基类，未来新增 RSS / YouTube 仅需实现 3 个方法即可接入。
+### 5.1 平台插件架构（`SourceAdapter`）
+定义统一抽象接口：`resolve_subscription(url_or_id)` 与 `fetch_recent(subscription, limit, existing_quality)`。本期实现小宇宙与 B站适配器，预留通用 RSS / YouTube 扩展位。
 
-### 5.2 分层 ASR 引擎（`pipeline/asr.py`）
-- 通过 `ASR_ENABLED=true` 开启；默认关闭以保证开箱零额外费用。
-- 采用 OpenAI 兼容 `/audio/transcriptions` 接口，开箱兼容 **硅基流动 `FunAudioLLM/SenseVoiceSmall`**、**Groq `whisper-large-v3-turbo`**、**OpenAI `whisper-1`**。
-- 内置安全保护：时长上限（默认 `ASR_MAX_MINUTES=90`）、文件大小分块保护、失败自动优雅降级为 Shownotes 而不中断整条流水线。
+#### 小宇宙适配器（`XiaoyuzhouAdapter`）
+- **抓取方式**：请求 `https://www.xiaoyuzhoufm.com/podcast/{pid}`，解析内嵌 `<script id="__NEXT_DATA__">` JSON 获取播客元信息及最新单集列表；当列表中的 Shownotes 过短或缺少 `enclosure.url` 时，按需请求单集页 `.../episode/{eid}` 补全。
+- **链接反查**：粘贴单集链接 `.../episode/{eid}` 时自动反查所属播客 `pid`。
+- **转写与降级**：开启 `ASR_ENABLED=true` 且配置 `ASR_API_KEY` 时，对音频 URL 调用云端 ASR 拿到全文（`asr_transcript`）；未开启、超长/超大小或失败时，自动平滑降级为完整 Shownotes + 章节解析（`shownotes_only`），不中断主流程。
+
+#### B站适配器（`BilibiliAdapter`）
+- **防风控与 WBI 签名**：会话启动先访问 `https://www.bilibili.com/` 获取 `buvid3`/`b_nut` Cookie，调用 `x/web-interface/nav` 获取 `img_key`/`sub_key` 计算官方 `w_rid` & `wts` 签名，请求间加入礼貌延迟（~0.35s）。
+- **主备双路径拉取投稿**：优先调用 `x/space/wbi/arc/search`；若云端 IP 遭遇风控（如 `-352` / `-799`），自动降级走 `x/polymer/web-dynamic/v1/feed/space` 过滤 `DYNAMIC_TYPE_AV` 投稿，提升 GitHub Actions 成功率。
+- **官方 AI/CC 字幕提取**：通过 `x/web-interface/view` 获取 `cid` 后，在携带可选 `BILI_SESSDATA` Cookie 的情况下调用 `x/player/wbi/v2` 拉取官方字幕（优先 `zh-CN` / `zh-Hans` / `ai-zh`），格式化为每 30 秒带 `[MM:SS]` 时间戳的全文文本（复刻主流 B站字幕浏览器插件底层原理）。
+- **链接反查**：支持 `space.bilibili.com/{uid}`、纯 UID、`bilibili.com/video/BV...`（通过 `view` API 反查 UP 主 UID）以及 `b23.tv/...` 短链重定向解析。
+
+### 5.2 可选云端 ASR 引擎（`pipeline/asr.py`）
+- 统一采用 OpenAI 兼容 `POST /audio/transcriptions` 接口，开箱兼容：
+  - 硅基流动：`https://api.siliconflow.cn/v1` + `FunAudioLLM/SenseVoiceSmall`
+  - Groq：`https://api.groq.com/openai/v1` + `whisper-large-v3-turbo`
+  - OpenAI：`https://api.openai.com/v1` + `whisper-1`
+- 内置 `ASR_MAX_MINUTES`（默认 90 分钟）与单文件体积上限保护（24 MB 流式校验），超出直接安全跳过并降级 Shownotes。
 
 ### 5.3 OpenAI 兼容 LLM 总结器（`pipeline/summarizer.py`）
-- 统一使用 `openai` Python SDK 连接任意 OpenAI 兼容接口（默认 `https://api.deepseek.com/v1`，模型默认 `deepseek-chat`，本地开发支持从 gitignored 的 `api.txt` 自动读取模型名与密钥）。
-- 强制结构化 JSON 输出（带 JSON Schema 提示词 + Markdown 代码块剥离 + 容错重试），确保每张卡片字段完整、语言精炼、杜绝幻觉编造时间戳。
-- 每日抓取结束后，如当日有 ≥1 条新内容，自动汇总生成当日「今日 AI 晨报（`DailyBriefing`）」。
+- **协议与预设**：统一使用 `openai` SDK（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`），默认对接官方 DeepSeek 接口 `https://api.deepseek.com/v1`，开源文档提供 DeepSeek / OpenAI / 硅基流动 / OpenRouter 预设。
+- **本地开发便捷支持**：当 `LLM_API_KEY` 未通过环境变量设置且本地存在 gitignored 的 `api.txt`（第 1 行模型名，第 2 行密钥）时，仅本地开发模式自动回退读取。
+- **Prompt 约束**：
+  - 强制结构化 JSON 输出（`response_format: {"type": "json_object"}` + 围栏清洗 + 1 次容错重试 + 确定性降级兜底）。
+  - 严禁编造原文中不存在的数据或时间戳；若原文含时间点则提取为 `chapters` 并换算整型 `seconds`。
+  - 当日存在 ≥ 1 条新内容时，自动汇总生成当日跨源 `DailyBriefing`（`headline`、`overview`、`highlights` 及关联 `relatedItemIds`）。
 
-### 5.4 调度、幂等去重与数据留存
-- **GitHub Actions 定时任务（UTC -> UTC+8 映射）**：
-  - `15 17 * * *` -> **北京时间 01:15**（捕获凌晨 12 点附近更新的 B站博主）
-  - `45 0 * * *` -> **北京时间 08:45**（核心早报档：覆盖 7-8 点小宇宙早播客 + 凌晨已生成 AI 字幕的 B站视频 + 触发晨报推送）
-  - `45 12 * * *` -> **北京时间 20:45**（晚间补漏档）
-- **回溯与去重**：首次添加订阅默认仅抓取最新 `INITIAL_BACKFILL_COUNT=3` 期；所有内容以 `{platform}:{sourceId}` 严格幂等去重（若此前仅做了 `shownotes_only` 简介总结，当后续获取到 `official_subtitle` 或 `asr_transcript` 时可智能升级一次）。
-- **冷热分层归档**：最近 30 天保留在 `web/public/data/feed.json` 保证首屏秒开；超过 30 天自动按 `YYYY-MM` 归档至 `web/public/data/archive/YYYY-MM.json` 并更新索引供前端按需搜索加载。
+### 5.4 调度节奏、幂等去重与冷热分层存储
+- **GitHub Actions 定时计划（北京时间 UTC+8 错峰防拥堵）**：
+  - `15 17 * * *` -> **01:15 UTC+8**：B站深夜更新档（覆盖凌晨 00:00 附近发布的 B站视频）。
+  - `45 0 * * *` -> **08:45 UTC+8**：晨间核心早报档（覆盖 07:00~08:30 上架的小宇宙早播客 + 凌晨已生成官方 AI 字幕的 B站视频 + 触发晨报推送）。
+  - `45 12 * * *` -> **20:45 UTC+8**：晚间补漏档。
+  - 额外支持 `workflow_dispatch`（供网页端一键「立即同步」触发）。
+- **回溯与幂等去重**：
+  - 新订阅首次回溯最近 `INITIAL_BACKFILL_COUNT=3` 期，防止 Token 暴涨。
+  - 以 `{platform}:{sourceId}` 严格去重；若已有条目为 `shownotes_only`，当后续抓取到 `official_subtitle` 或 `asr_transcript` 时自动触发一次质量升级重总结。
+- **冷热分层归档**：
+  - 近 `HOT_FEED_DAYS=30` 天内容保留在 `web/public/data/feed.json` 确保首屏秒开。
+  - 超过 30 天的内容自动按 `YYYY-MM` 合并归档至 `web/public/data/archive/YYYY-MM.json` 并维护 `archive/index.json`，支持前端按需加载历史搜索。
 
----
-
-## 6. 前端 UI/UX 商业化设计规范
-
-- **视觉语言**：现代精致商业风（参考 B站动态页的清晰三栏动线 + 高留白卡片排版 + 柔和阴影与微动效），完整支持 **浅色（暖白晨光） / 深色（静谧夜读）** 双主题切换，移动端自适应为顶部博主头像横滑条 + 单栏 Feed。
-- **核心模块**：
-  1. **顶部导航栏**：SummerDay 品牌标识 + `Ctrl/Cmd + K` 即时搜索框（Fuse.js 模糊检索标题/博主/TL;DR/要点/标签）+ `+ 添加/导入订阅` 主按钮 + `立即同步` 按钮（已配 PAT 时直接触发 GitHub Actions）+ 主题切换 + 设置按钮。
-  2. **左侧订阅栏**：个人统计卡（订阅数/今日新增/收藏数/上次同步）+ 筛选维度（全部/小宇宙/B站/未读/收藏）+ 博主列表（带未读数徽标，点击切换单博主视图）。
-  3. **中间核心 Feed 流**：
-     - 顶部 B站动态风 **圆形博主更新头像条**（高亮最近 24h 有更新的博主）。
-     - 置顶可折叠 **「今日 AI 晨报」** 卡片（带跨源热点条目与一键复制晨报 Markdown）。
-     - 按「今天 / 昨天 / 更早」日期分组的总结卡片流，展示数据源质量徽章、封面、TL;DR、要点、标签及快捷操作（精读抽屉、收藏、标已读、复制 Markdown、跳转原站）。
-  4. **右侧效率面板**：热门标签云（点击快速筛选）+ 本周摄入与同步健康日志 + 一键导出（今日晨报 Markdown / 订阅 JSON / OPML）。
-  5. **空状态引导（Empty State）**：当订阅与内容均为空时（开源新用户默认状态），展示高转化率的新手引导页——「添加你的第一位播客或 B站博主，开启每日 AI 信息流」，并附带 **「加载体验预览数据」** 按钮（加载内置纯前端中性示例数据，不暴露任何作者隐私）。
+### 5.5 可选 Webhook 晨报推送（`pipeline/notifier.py`）
+- 仅在配置 `NOTIFY_WEBHOOK_URL` 且当日有新晨报时触发；未配置静默跳过。
+- 支持 `feishu`（飞书卡片）、`dingtalk`（钉钉 Markdown）、`wecom`（企微 Markdown）、`bark`、`telegram` 及 `generic` JSON Webhook，附带 `SITE_URL` 直达链接。
 
 ---
 
-## 7. 隐私安全与开源红线（Non-Negotiable Guardrails）
+## 6. 前端 UI/UX 与交互规格（React + Vite + Tailwind）
 
-1. **严禁提交任何敏感信息到 Git 仓库**：
-   - `api.txt`、`.env`、`.env.*`（`.env.example` 除外）、`config/subscriptions.local.json`、`web/public/data/feed.local.json` 必须在 `.gitignore` 中永久忽略。
-   - 开源仓库 `HexWillAppear/SummerDay` 中的 `config/subscriptions.json` 必须保持 `{"version": 1, "subscriptions": []}`，`web/public/data/feed.json` 必须保持空状态骨架。
-2. **双层隐私扫描防线**：
-   - 本地与 CI 均运行 `python -m pipeline.main audit-privacy` 与 `.github/workflows/privacy-guard.yml`，扫描所有已追踪文件，若发现 `sk-` 密钥模式、`SESSDATA`、私人配置文件或非空默认订阅立即阻断。
-3. **个人自部署隐私选项**：
-   - 推荐用户使用 `Use this template` 创建私有仓库，或公开仓库中将个人订阅列表存入 GitHub Secret `SUBSCRIPTIONS_JSON`，实现代码与订阅完全解耦。
+### 6.1 视觉风格与响应式布局
+- **风格定位**：精致现代商业风（参考 B站动态页三栏动线 + 高留白卡片排版 + 柔和边界与微动效），支持 **浅色（暖白晨光） / 深色（静谧夜读）** 双主题切换，持久化至 `localStorage`。
+- **三栏布局（Desktop ≥ 1024px）**：
+  - **顶部导航栏（Sticky TopNav）**：SummerDay Logo + `Ctrl/Cmd + K` 全局模糊搜索框（Fuse.js 检索标题/博主/TL;DR/要点/标签）+ `+ 添加/导入订阅` 主按钮 + `立即同步` 按钮 + 主题切换 + 设置按钮。
+  - **左栏（240px）**：个人数据概览卡（订阅数 / 今日更新 / 收藏数 / 最近同步时间）+ 视图筛选（全部 / 小宇宙 / B站 / 未读 / 已收藏）+ 已订阅博主列表（带平台色标与未读角标，点击过滤单博主动态）。
+  - **中栏（主 Feed 流）**：
+    - 顶部 **B站动态风圆形博主头像快捷条**：横向滚动，最近 24h 有更新的博主亮起光环与圆点提示，一键切换筛选。
+    - 置顶可折叠 **「今日 AI 晨报」卡片**：显示今日主题头条、综述、跨源要点（点击关联标签可高亮/定位对应卡片）及「复制晨报 Markdown」按钮。
+    - **日期分组卡片流**（`今天` / `昨天` / `更早`）：每张卡片展示博主头像与名称、平台角标、发布时间与时长、**数据源质量徽章**、封面图与原站链接、TL;DR 一句话结论、3~5 条结构化要点、话题标签、底部交互栏（精读展开 / 收藏 / 标记已读 / 复制 Markdown / 原站打开）。
+  - **右栏（280px）**：热门话题标签云（点击筛选）+ 本周摄入统计与同步健康日志（读取 `sync-status.json` 展示成功/降级/错误信息）+ 快捷导出区（导出今日晨报 Markdown / 导出订阅 JSON & OPML）。
+- **移动端适配（< 1024px）**：自动折叠左右侧栏为抽屉/标签条，保留顶部搜索栏、横向圆形博主头像条与单栏 Feed 卡片。
+
+### 6.2 精读详情抽屉（`DetailDrawer`）
+- 点击卡片「深度精读」滑出右侧抽屉（移动端全屏弹窗），展示：
+  - 完整 TL;DR 与核心要点
+  - **时间轴章节速览**：B站条目支持点击时间戳自动打开 `https://www.bilibili.com/video/{bvid}?t={seconds}` 空降对应秒数；小宇宙条目展示清晰时间点并支持跳转原单集
+  - 金句与关键数据摘录卡片
+  - 商业/认知延伸洞察
+  - 可折叠的原始 Shownotes / 字幕片段预览
+  - 一键复制整篇 Markdown 笔记（适配 Obsidian / Notion）
+
+### 6.3 订阅添加、批量导入与 GitHub PAT 同步
+- **添加/导入弹窗（`SubscriptionModal`）**：
+  - **单条智能识别**：粘贴小宇宙播客/单集链接、B站空间/视频链接或 UID，前端实时识别平台并预览解析结果。
+  - **批量导入**：支持多行链接一键粘贴、上传或粘贴 `subscriptions.json`、上传播客 `.opml` 文件。
+  - **导出**：一键导出当前订阅为 JSON 或 OPML。
+- **持久化与 GitHub 同步（`SettingsModal` + `githubSync.ts`）**：
+  - 未配置 GitHub PAT 时，网页端编辑保存在本地 `localStorage` 并支持一键下载 `config/subscriptions.json` 手动提交。
+  - 配置了个人仓库信息（`owner/repo`、`branch`）与 Fine-grained GitHub PAT（仅需 `Contents: Read & Write` + `Actions: Read & Write`，仅保存在浏览器本地 `localStorage`，绝不上传）后：
+    - 网页端增删/导入订阅可直接通过 GitHub Contents API 提交更新到用户自己仓库的 `config/subscriptions.json`。
+    - 点击顶部「立即同步」直接调用 GitHub Actions `workflow_dispatch` 接口，并在页面反馈触发状态。
+
+### 6.4 开源新用户空状态体验（`EmptyOnboarding`）
+- 当线上 `feed.json` 与本地订阅均为空时，呈现高完成度的产品欢迎卡：
+  - 明确引导：「添加你的第一位小宇宙播客或 B站博主，开启每日 AI 信息流」
+  - 提供三大快捷入口：**「+ 添加第一位订阅」**、**「加载体验预览数据」**（加载纯前端内置中性演示样例，随时可一键退出预览）、**「3 分钟 GitHub 自部署指南」**。
 
 ---
 
-## 8. 开发者与 Agent 协作规范
+## 7. GitHub Secrets 与环境变量清单
 
-- **Python 环境规范**：所有本地 Python 安装、运行与测试必须使用独立 Conda 虚拟环境 `summerday`（Python 3.11），禁止污染系统全局 PATH。
-- **Git 提交规范**：遵循 Conventional Commits（`chore:` / `feat:` / `fix:` / `ci:` / `docs:`），每个里程碑完成后及时 `git commit` 便于版本回退。
-- **测试与验证清单**：
-  - [ ] Conda 环境中 `pytest` 全量通过（URL 解析、OPML、去重、月度归档、隐私审计）。
-  - [ ] 本地 `--local` 模式真实验证小宇宙与 B站真实抓取 + LLM 结构化总结 + 每日晨报生成（输出至 gitignored 本地目录，不污染开源追踪文件）。
-  - [ ] 前端 `npm run build` 零错误通过，验证空状态、Demo 模式、真实本地数据预览、搜索、订阅导入导出与深浅色主题。
-  - [ ] 运行隐私安全审计，确认 `git status` 与所有 commit 历史零密钥、零私人订阅泄露。
+| 变量名 | 必填 | 默认值 | 说明 |
+|---|:---:|---|---|
+| `LLM_API_KEY` | 是 | - | OpenAI 兼容接口密钥（如 DeepSeek API Key） |
+| `LLM_BASE_URL` | 否 | `https://api.deepseek.com/v1` | OpenAI 兼容接口 Base URL |
+| `LLM_MODEL` | 否 | `deepseek-chat` | 总结模型名称 |
+| `BILI_SESSDATA` | 推荐 | 空 | B站登录 Cookie 中的 `SESSDATA`，用于提取官方 AI/CC 字幕 |
+| `ASR_ENABLED` | 否 | `false` | 是否开启小宇宙/降级音频云端 ASR 转写 |
+| `ASR_API_KEY` | 否 | 空 | 云端 ASR 密钥（硅基流动 / Groq / OpenAI） |
+| `ASR_BASE_URL` | 否 | `https://api.siliconflow.cn/v1` | 云端 ASR Base URL |
+| `ASR_MODEL` | 否 | `FunAudioLLM/SenseVoiceSmall` | 云端 ASR 模型名 |
+| `ASR_MAX_MINUTES` | 否 | `90` | 触发 ASR 的单期最长分钟数上限 |
+| `SUBSCRIPTIONS_JSON` | 否 | 空 | 公开仓库自部署时可用此 Secret 存放私密订阅 JSON，覆盖仓库文件 |
+| `NOTIFY_PROVIDER` | 否 | 空 | `feishu` / `dingtalk` / `wecom` / `bark` / `telegram` / `generic` |
+| `NOTIFY_WEBHOOK_URL` | 否 | 空 | 晨报推送 Webhook 地址（留空静默跳过） |
+| `NOTIFY_TELEGRAM_CHAT_ID` | 否 | 空 | 仅 Telegram 推送需要 |
+| `SITE_URL` | 否 | 空 | 已部署的 GitHub Pages 地址（用于推送卡片直达链接） |
+| `INITIAL_BACKFILL_COUNT` | 否 | `3` | 新订阅首次回溯期数 |
+| `HOT_FEED_DAYS` | 否 | `30` | 热 Feed 保留天数，超过自动按月归档 |
+
+---
+
+## 8. 隐私安全与开源红线（Non-Negotiable Guardrails）
+
+1. **严格隔离私人密钥与私人订阅**：
+   - `api.txt`、`.env`、`.env.*`（`.env.example` 除外）、`config/subscriptions.local.json`、`web/public/data/local/`、`web/public/data/feed.local.json` 必须永久在 `.gitignore` 中忽略。
+   - 开源主仓库 `HexWillAppear/SummerDay` 中的 `config/subscriptions.json` 必须恒为 `{"version": 1, "subscriptions": []}`，`web/public/data/feed.json` 必须恒为空状态骨架，任何文档与 Demo Fixture 均不得出现作者的私人订阅信息。
+2. **双层自动审计**：
+   - CLI 提供 `python -m pipeline.main audit-privacy`，CI 提供 `.github/workflows/privacy-guard.yml`，扫描全部 Git 已追踪文件与提交内容：若检出 `sk-` 密钥、`SESSDATA`、私密文件名或开源主仓非空默认订阅，立即失败阻断。
+3. **前端安全边界**：
+   - 用户在网页端填写的 GitHub PAT 仅保存在当前浏览器 `localStorage`，严禁写入任何仓库文件或 URL 参数；渲染外部图片与跳转链接使用 `referrerPolicy="no-referrer"`（解决 B站封面图防盗链 403 问题！）与 `rel="noopener noreferrer"`。
+
+---
+
+## 9. Agent 执行规范与分阶段交付清单
+
+### 9.1 环境与版本控制硬性要求
+- **Python 环境**：本地所有 Python 依赖安装、运行与测试必须在独立 Conda 虚拟环境 `summerday`（Python 3.11）中执行，严禁安装到系统全局 PATH。
+- **Git 提交纪律**：遵循 Conventional Commits，每完成一个独立阶段立即 `git commit`，方便随时审阅与版本回退；推送至 `https://github.com/HexWillAppear/SummerDay.git` 前必须完成全量隐私审计并由用户确认。
+
+### 9.2 分阶段实施路线图（Implementation Roadmap）
+- **Phase 1 — 仓库骨架与契约**：初始化 `.gitignore`、`.env.example`、空 `config/subscriptions.json`、中性 `config/subscriptions.example.json`、`agent.md` -> `git commit`。
+- **Phase 2 — Python 抓取与总结引擎**：实现 `pipeline/` 全部模块（`models`、`config`、`url_parser`、`XiaoyuzhouAdapter`、`BilibiliAdapter`、`asr`、`summarizer`、`storage`、`notifier`、`main`）与 `tests/test_pipeline.py`；在 Conda `summerday` 环境中运行 `pytest` 全部通过 -> `git commit`。
+- **Phase 3 — React + Vite + Tailwind 前端应用**：搭建 `web/` 全部组件、Fuse.js 即时搜索、三栏 B站动态风 UI、深浅色主题、精读抽屉、B站防盗链处理（`no-referrer`）、订阅导入导出、GitHub PAT 同步与空状态 Demo 预览；运行 `npm run build` 零报错 -> `git commit`。
+- **Phase 4 — GitHub Actions 与文档**：编写 `.github/workflows/sync-and-deploy.yml`、`.github/workflows/privacy-guard.yml` 与商业化开源 `README.md` -> `git commit`。
+- **Phase 5 — 本地端到端真实联调与隐私审计**：
+  1. 在 gitignored 的 `config/subscriptions.local.json` 中填入本地测试订阅，搭配 gitignored `api.txt`，运行 `python -m pipeline.main sync --local` 验证真实抓取、总结与晨报生成（输出至 gitignored 本地目录，不污染开源追踪数据）。
+  2. 本地启动前端验证空状态、Demo 预览、真实本地 Feed 卡片展示、搜索与导入导出全流程。
+  3. 执行 `python -m pipeline.main audit-privacy` 与 `git log` 检查，确认零密钥、零私人订阅泄露后，交由用户复核确认再推送到远端仓库。
