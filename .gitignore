@@ -14,6 +14,10 @@ config/subscriptions.local.json
 web/public/data/feed.local.json
 web/public/data/local/
 data/local/
+data/generated/
+*.local.json
+.private/
+*.local.*
 .cache/
 
 # Python / Conda

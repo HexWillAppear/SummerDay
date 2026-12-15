@@ -1,0 +1,146 @@
+from datetime import timedelta
+
+import pytest
+
+from pipeline import engine
+from pipeline.adapters.bilibili import sign, subtitles
+from pipeline.adapters.xiaoyuzhou import page_data
+from pipeline.config import Settings
+from pipeline.models import Candidate, Config, Creator, Feed, now
+from pipeline.privacy import check
+from pipeline.storage import better, load, save
+from pipeline.summarizer import Summarizer, chapters
+from pipeline.url_parser import parse_link, parse_opml
+
+P = "a" * 24
+V = "BV1abcdefghj"
+
+
+@pytest.mark.parametrize(
+    ("url", "id"),
+    [
+        ("https://www.xiaoyuzhoufm.com/podcast/" + P + "?utm_source=x", P),
+        ("https://www.xiaoyuzhoufm.com/episode/" + P, "episode-" + P),
+        ("https://www.bilibili.com/video/" + V, V),
+        ("https://b23.tv/abc123", "short-abc123"),
+        ("UID: 999", "999"),
+        ("space.bilibili.com/888/video", "888"),
+    ],
+)
+def test_parser(url, id):
+    assert parse_link(url)["sourceId"] == id
+
+
+def test_constrained_links_and_opml():
+    with pytest.raises(ValueError):
+        parse_link("https://evil.test/space.bilibili.com/12")
+    with pytest.raises(ValueError):
+        parse_link("https://space.bilibili.com.evil.test/12")
+    items = parse_opml(
+        '<opml><body><outline htmlUrl="https://space.bilibili.com/123"/><outline title="skip" xmlUrl="https://example.org/rss"/></body></opml>'
+    )
+    assert items[0]["sourceId"] == "123" and len(items) == 1
+    assert len(Config(subscriptions=["123", items[0]]).subscriptions) == 1
+
+
+def test_subtitles_and_signing():
+    text = subtitles([{"from": i, "content": "test"} for i in [1, 5, 60]])
+    assert text.count("[") == 2 and "[01:00]" in text
+    signed = sign({"k": "a'!()b"}, "0123456789abcdef" * 4)
+    assert signed["k"] == "ab" and len(signed["w_rid"]) == 32
+    assert page_data(
+        '<script id="__NEXT_DATA__">{"props":{"pageProps":{"podcast":{}}}}</script>'
+    ) == {"podcast": {}}
+
+
+def test_timestamps():
+    result = chapters(
+        [dict(timestamp=t, title="t") for t in ["01:23", "11:11", "12:34", "01:23"]],
+        "01:23 text 12:34",
+        600,
+    )
+    assert len(result) == 1 and result[0].seconds == 83
+
+
+@pytest.fixture
+def settings(tmp_path, monkeypatch):
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("NOTIFY_WEBHOOK_URL", raising=False)
+    s = Settings()
+    s.data = tmp_path
+    s.subscriptions = lambda: Config(subscriptions=["123"])
+    return s
+
+
+def story(days=0, quality="shownotes_only"):
+    return Candidate(
+        id="bilibili:" + V,
+        platform="bilibili",
+        sourceId=V,
+        creatorId="bilibili:123",
+        creatorName="neutral",
+        title="title",
+        url="https://example.org",
+        publishedAt=now() - timedelta(days=days),
+        sourceQuality=quality,
+        rawShownotes="00:12 This is a sample sentence.",
+    )
+
+
+def test_archive_and_quality(settings):
+    ai = Summarizer(settings)
+    old = ai.item(story(31))
+    new = ai.item(story(31, "official_subtitle"))
+    assert better(old, new) and not better(new, old) and not better(new, new)
+    feed = Feed(generatedAt=now())
+    save(settings.data, feed, {old.id: old}, {}, 30)
+    assert not feed.items and len(feed.archiveMonths) == 1
+    assert load(settings.data)[1][old.id] == old
+    save(settings.data, feed, {new.id: new}, {}, 30)
+    assert load(settings.data)[1][new.id] == new
+    save(settings.data, feed, {}, {}, 30)
+    assert not load(settings.data)[1]
+
+
+def test_sync_is_idempotent_and_survives_failure(settings, monkeypatch):
+    class Fake:
+        def __init__(self, settings):
+            pass
+
+        def resolve_subscription(self, s):
+            return Creator(**s.model_dump())
+
+        def fetch_recent(self, *args):
+            return [story(), story()]
+
+        def close(self):
+            pass
+
+    monkeypatch.setitem(engine.ADAPTERS, "bilibili", Fake)
+    assert engine.sync(settings)["updates"] == 1
+    assert engine.sync(settings)["updates"] == 0
+    Fake.fetch_recent = lambda *args: 1 / 0
+    assert engine.sync(settings)["failed"] == 1
+    feed, items = load(settings.data)
+    assert len(feed.dailyBriefings) == len(items) == 1
+    settings.subscriptions = lambda: Config(subscriptions=[])
+    engine.sync(settings)
+    assert not load(settings.data)[1]
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("api.txt", b"x"),
+        ("foo/.env", b"abc"),
+        ("config/subscriptions.local.json", b"{}"),
+        ("src/test", b"sk-" + b"0" * 24),
+        ("doc", b"SESSDATA=" + b"x" * 20),
+        ("config/subscriptions.json", b'{"subscriptions":[{}]}'),
+        ("data/feed.json", b'{"items":[{}]}'),
+        ("page.js", b"private_sample"),
+    ],
+)
+def test_privacy(name, value):
+    with pytest.raises(ValueError):
+        check(name, value, [b"private_sample"], True)
