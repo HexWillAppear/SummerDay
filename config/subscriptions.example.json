@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "subscriptions": [
+    {
+      "id": "xiaoyuzhou:6021f949a789fca4eff4492c",
+      "platform": "xiaoyuzhou",
+      "sourceId": "6021f949a789fca4eff4492c",
+      "name": "示例播客（替换为你的订阅）",
+      "url": "https://www.xiaoyuzhoufm.com/podcast/6021f949a789fca4eff4492c",
+      "enabled": true,
+      "tags": ["播客", "科技"],
+      "addedAt": "2026-01-01T00:00:00+08:00"
+    },
+    {
+      "id": "bilibili:123456",
+      "platform": "bilibili",
+      "sourceId": "123456",
+      "name": "示例B站UP主（替换为你的订阅）",
+      "url": "https://space.bilibili.com/123456",
+      "enabled": true,
+      "tags": ["视频", "长内容"],
+      "addedAt": "2026-01-01T00:00:00+08:00"
+    }
+  ]
+}

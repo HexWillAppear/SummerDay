@@ -1,0 +1,41 @@
+# ============================================
+# SummerDay Privacy & Secret Guardrails
+# NEVER commit personal API keys, cookies, or private subscriptions!
+# ============================================
+api.txt
+*.key
+*.pem
+.env
+.env.*
+!.env.example
+
+# Local personal subscriptions & local feed test outputs
+config/subscriptions.local.json
+web/public/data/feed.local.json
+web/public/data/local/
+data/local/
+.cache/
+
+# Python / Conda
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+
+# Node / Frontend
+node_modules/
+web/node_modules/
+web/dist/
+*.log
+npm-debug.log*
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
