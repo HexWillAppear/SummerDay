@@ -16,17 +16,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  pages:
+  build:
     if: ${{ !github.event.repository.private && github.event_name != 'schedule' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.publish.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,6 +42,19 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: web/dist
+
+  pages:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
       - id: publish
         uses: actions/deploy-pages@v5
 
