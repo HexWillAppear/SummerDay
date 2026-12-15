@@ -1,7 +1,7 @@
 name: SummerDay
 on:
   push:
-    branches: [main]
+    branches: ['**']
     paths-ignore: ['data/generated/**']
   workflow_dispatch:
   schedule:

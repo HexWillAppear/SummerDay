@@ -97,7 +97,8 @@ export default function App() {
   const { feed, status } = preview ? demo : live;
   const { items, creators } = feed;
   const connected = !!binding || local;
-  const active = preview || items.length > 0;
+  const active =
+    preview || folder || items.length > 0 || feed.archiveMonths.length > 0;
   const [read, setRead] = useState<string[]>(() => readStorage("read", []));
   const [stars, setStars] = useState<string[]>(() => readStorage("stars", []));
   const brief = feed.dailyBriefings.find((b) => b.date === day());
@@ -367,6 +368,7 @@ export default function App() {
     toast(b ? "已连接私有仓库" : "已断开连接");
   }
   async function save(rows: Subscription[]) {
+    if (folder) throw Error("文件夹为只读模式。");
     if (rows.length > 500) throw Error("最多可添加 500 个订阅。");
     if (local) {
       await session(rows);
@@ -480,7 +482,7 @@ export default function App() {
           query(v);
           setCount(15);
         }}
-        settings={() => (folder ? exit() : open("settings"))}
+        settings={() => open("settings")}
         add={() => add()}
         home={exit}
         sync={sync}
@@ -642,6 +644,8 @@ export default function App() {
           binding={binding}
           manage={() => open("manage")}
           pick={pickFolder}
+          folder={folder}
+          disconnectFolder={exit}
         />
       )}
       {(modal === "add" || modal === "manage" || modal === "batch") && (

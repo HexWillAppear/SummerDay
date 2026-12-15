@@ -47,7 +47,7 @@ def transcribe(settings, url, duration, referer):
         if settings.offline:
             from .offline import recognize
 
-            return recognize(data, settings.offline)
+            return recognize(data, settings.offline, duration)
         ext = "mp3" if urlsplit(url).path.endswith(".mp3") else "m4a"
         r = httpx.post(
             settings.asr_base.rstrip("/") + "/audio/transcriptions",

@@ -17,7 +17,7 @@ def main():
     guard = cmds.add_parser("audit-privacy")
     guard.add_argument("--dist", action="store_true")
     guard.add_argument("--personal", action="store_true")
-    cmds.add_parser("serve")
+    cmds.add_parser("serve").add_argument("--open", action="store_true")
     args = cli.parse_args()
     if args.cmd == "audit-privacy":
         is_public = (
@@ -35,7 +35,7 @@ def main():
     elif args.cmd == "serve":
         from .server import serve
 
-        serve()
+        serve(open_browser=args.open)
     else:
         status = sync(Settings(args.local))
         print("Updated:", status["updates"], "Source errors:", status["failed"])

@@ -98,7 +98,23 @@ class Handler(BaseHTTPRequestHandler):
         self.reply({"busy": True}, code=202)
 
 
-def serve():
+def serve(open_browser=False):
     if not (BUILD / "index.html").exists():
         raise ValueError("Build the site first")
-    ThreadingHTTPServer(("127.0.0.1", 17836), Handler).serve_forever()
+    if open_browser:
+        import webbrowser
+        from urllib.request import urlopen
+        from urllib.error import URLError
+
+        url = "http://" + HOST + "/"
+        try:
+            with urlopen(url, timeout=2) as page:
+                if b"SummerDay" in page.read():
+                    webbrowser.open(url)
+                    return
+        except URLError:
+            pass
+    server = ThreadingHTTPServer(("127.0.0.1", 17836), Handler)
+    if open_browser:
+        webbrowser.open(url)
+    server.serve_forever()

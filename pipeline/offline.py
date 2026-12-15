@@ -18,7 +18,7 @@ def recognizer(folder):
     )
 
 
-def recognize(data, folder):
+def recognize(data, folder, duration):
     import numpy as np
     from imageio_ffmpeg import get_ffmpeg_exe
 
@@ -39,6 +39,8 @@ def recognize(data, folder):
                 "-i",
                 str(media),
                 "-vn",
+                "-t",
+                str(duration + 30),
                 "-ac",
                 "1",
                 "-ar",
@@ -53,6 +55,8 @@ def recognize(data, folder):
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         ).stdout
     samples = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
+    if len(samples) < duration * 16000 * 0.96:
+        return ""
     offset = 0
     text = []
     while offset < len(samples):

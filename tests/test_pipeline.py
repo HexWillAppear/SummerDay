@@ -3,7 +3,7 @@ from datetime import timedelta
 import pytest
 
 from pipeline import engine
-from pipeline.adapters.bilibili import sign, subtitles
+from pipeline.adapters.bilibili import BilibiliAdapter, sign, subtitles
 from pipeline.adapters.xiaoyuzhou import page_data
 from pipeline.config import Settings
 from pipeline.models import Candidate, Config, Creator, Feed, now
@@ -14,6 +14,39 @@ from pipeline.url_parser import parse_link, parse_opml
 
 P = "a" * 24
 V = "BV1abcdefghj"
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        {"is_upower_preview": True},
+        {"is_upower_exclusive": True, "is_upower_play": False},
+        {"pages": [{}, {}]},
+    ],
+)
+def test_partial_media_is_never_a_full_transcript(settings, monkeypatch, flags):
+    adapter = BilibiliAdapter(settings)
+    creator = Creator(platform="bilibili", sourceId="123")
+    monkeypatch.setattr(adapter, "recent", lambda _: [V])
+    monkeypatch.setattr(
+        adapter,
+        "api",
+        lambda *a, **kw: {
+            "owner": {"mid": 123, "name": "test"},
+            "title": "title",
+            "pubdate": 1700000000,
+            "cid": 3,
+            "duration": 600,
+            "desc": "A brief description",
+            **flags,
+        },
+    )
+    monkeypatch.setattr(adapter, "audio", lambda *a: pytest.fail("preview audio"))
+    monkeypatch.setattr(
+        adapter, "transcript", lambda *a: pytest.fail("partial subtitles")
+    )
+    assert adapter.fetch_recent(creator, 3, {})[0].sourceQuality == "shownotes_only"
+    adapter.close()
 
 
 @pytest.mark.parametrize(

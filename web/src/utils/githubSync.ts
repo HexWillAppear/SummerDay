@@ -64,9 +64,15 @@ export async function request<T>(
   return r.status === 204 ? (undefined as T) : await r.json();
 }
 export async function verify(b: Binding) {
-  const repo = await request<{ private: boolean; full_name: string }>(b, "");
+  const repo = await request<{
+    private: boolean;
+    full_name: string;
+    default_branch: string;
+  }>(b, "");
   if (!repo.private || repo.full_name.toLowerCase() !== b.repo.toLowerCase())
     throw Error("为保护订阅，请使用自己的 GitHub 私有仓库。");
+  if (repo.default_branch !== b.branch)
+    throw Error("请使用仓库的默认分支 " + repo.default_branch + "。");
   return repo;
 }
 export async function remoteConfig(b: Binding) {

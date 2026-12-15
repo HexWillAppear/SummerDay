@@ -185,12 +185,19 @@ class BilibiliAdapter(SourceAdapter):
             media = self.api(
                 "player/wbi/playurl", True, bvid=vid, cid=cid, fnval=16, qn=16
             )
+            if (
+                media.get("is_preview")
+                or (media.get("timelength") or 0) < duration * 960
+            ):
+                return ""
             audio = (media.get("dash") or {}).get("audio")
             if audio:
                 stream = min(audio, key=lambda a: a["bandwidth"])
                 url = stream.get("baseUrl") or stream.get("base_url")
             elif self.settings.offline and len(media.get("durl", [])) == 1:
                 stream = media["durl"][0]
+                if (stream.get("length") or 0) < duration * 960:
+                    return ""
                 url = stream["url"]
             else:
                 return ""
@@ -223,9 +230,15 @@ class BilibiliAdapter(SourceAdapter):
                 continue
             sub.name = owner["name"]
             sub.avatar = https(owner.get("face"))
-            transcript = self.transcript(vid, view["cid"], view)
+            # A trial clip or the first part of a series cannot represent the whole video.
+            preview = (
+                view.get("is_upower_preview")
+                or (view.get("is_upower_exclusive") and not view.get("is_upower_play"))
+                or len(view.get("pages") or []) > 1
+            )
+            transcript = "" if preview else self.transcript(vid, view["cid"], view)
             quality = "official_subtitle" if transcript else "shownotes_only"
-            if not transcript and old < 2:
+            if not preview and not transcript and old < 2:
                 transcript = self.audio(vid, view["cid"], view["duration"])
                 if transcript:
                     quality = "asr_transcript"

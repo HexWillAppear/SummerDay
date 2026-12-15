@@ -11,6 +11,8 @@ type Props = {
   connect: (b?: Binding, persist?: boolean) => Promise<void>;
   manage: () => void;
   pick: () => Promise<void>;
+  folder: boolean;
+  disconnectFolder: () => void;
 };
 export function SettingsModal({
   binding,
@@ -18,6 +20,8 @@ export function SettingsModal({
   close,
   manage,
   pick,
+  folder,
+  disconnectFolder,
 }: Props) {
   const [b, set] = useState<Binding>(
     binding || { repo: "", branch: "main", token: "" },
@@ -36,6 +40,18 @@ export function SettingsModal({
       wait(false);
     }
   }
+  if (folder)
+    return (
+      <Dialog title="本机信息流" close={close}>
+        <p className="help">
+          当前页面只读访问本机的 data/local
+          文件夹。请在本机私人版管理订阅或触发抓取。
+        </p>
+        <button onClick={disconnectFolder} className="btn ghost">
+          断开文件夹
+        </button>
+      </Dialog>
+    );
   return (
     <Dialog title="设置" close={close}>
       {canPick && !binding && !local && (
