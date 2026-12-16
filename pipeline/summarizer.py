@@ -5,11 +5,13 @@ import re
 from openai import OpenAI
 
 from .models import LABEL, Briefing, Chapter, Item, Summary
+from .sections import CLOCK, news_block, seconds
 
-CLOCK = re.compile(r"(?<![\d:])(?:(\d{1,2}):)?(\d{1,3}):([0-5]\d)(?![:\d])")
 SUMMARY_VERSION = 2
+NEWS_VERSION = 3
 CARD = """你是写给忙碌读者的中文深度编辑。读者要知道发生了什么，哪些证据支持判断、背后的机制、谁会受影响、哪些条件会改变判断。直接呈现论点和证据。
 新闻节目要覆盖多个重要话题，保留关键数字的单位、统计时间、基数和比较口径，深入分析最值得读的2至4件事。
+遇到前段多条新闻、后段单一专题的节目，优先概括前段的不同事件。片尾专题只占最后一条简讯。即使标题和简介主推专题，也不要在总述、解读或多个要点中重复它。
 观点型节目要还原主张、推理过程和讲者使用的具体事例，说明立场的适用范围和可能的例外。勿把个人经验写成普遍规律。
 仅依据输入材料。区分原文陈述、讲者猜想与编辑推论。不要用相关性断言因果。转写存在同音错误，用简介校对人名、术语、数字。材料矛盾时说明冲突或略去细节。删掉广告、口播和联系方式。
 严格区分出货和零售、当月和累计、样本和总体。不把单月与累计的差当成趋势。判断的前提和替代解释要具体，涉及推算时交代依据。用流畅短句，不使用箭头串联。
@@ -21,15 +23,84 @@ CARD = """你是写给忙碌读者的中文深度编辑。读者要知道发生�
 "chapters":[{"timestamp":"原文真实时间点","title":"章节主题","summary":"本段的实质内容"}],
 "quotes":["最多两句逐字摘录"],"insight":"补充一个跨主题的联系或值得尝试的具体做法，避免重复上文","tags":["2至4个主题短词"]}。
 章节最多8个。优先使用原简介的时间点或带时间点的转写。没有可靠引语、时间点时相应数组留空。"""
+ROUNDUP = """
+本次只编辑新闻段。系统会另外添加片尾简讯。忽略开场预告、转场和专题。
+tldr 只写前段最值得读的两条新闻进展，每条约20字，用句号隔开。不要列出全部主体，不用分号。
+keyTakeaways 按播出顺序写最多四条不同新闻。节目列出的新闻主体若有四个且均有报道，必须一条对应一个，保留主体原名。每条用一句话写清谁做了什么和最有用的具体细节。不要把同一事件的原因、影响、预测拆成多条。只提到名称时不得补写事实。
+analysis 从不同新闻中各选一个值得解释的问题，优先讲清每条新闻的证据、变化和影响。每件事最多分析一次。章节按新闻划分，一条新闻对应一个章节。
+不得猜测当事人的动机。分析中说明数据能支持的判断，注明材料尚未交代的关键信息。insight 只聚焦某条新闻的一个可核查问题，不强行归纳共同趋势。
+转写可能把专名识别成同音词，优先用节目列出的主体名称。保留消息出处和计划、传闻等限定。"""
 BRIEF = """根据多条深度摘要编写中文晨报，按重要性合并重复事件，尽可能覆盖每个来源。聚焦3至5个真正值得关注的变化。
 每条控制在120字内。把证据与分析分开。准确使用原始统计口径，不将出货等同于零售。不把观点归到未明确表达该观点的机构名下。使用短句，不用箭头和分号。
 指出事实之间的联系或分歧，只在材料支持时推断，不强行把独立新闻联系起来。保留事实中的时间、单位、比较基准和必要的限定，不虚构来源。
 JSON 输出 {"headline":"28字以内的具体标题","overview":"用两到三句说明最值得读的变化和证据","highlights":[{"topic":"8字以内","summary":"明确发生了什么，并给出数据或事件依据","whyItMatters":"解释传导机制、谁受影响，必要时说明推论边界","watchFor":"接下来关注哪个具体信号，若没有则留空","relatedItemIds":["对应原始id"]}]}。每条的三个字段写不同信息。"""
 
 
-def seconds(m):
-    h, minute, sec = m.groups()
-    return int(h or 0) * 3600 + int(minute) * 60 + int(sec)
+def required_version(story):
+    return NEWS_VERSION if news_block(story) else SUMMARY_VERSION
+
+
+def news_points(summary, subjects):
+    """Give listed stories one slot each before allowing extra details."""
+    points = list(dict.fromkeys(p.strip() for p in summary.keyTakeaways if p.strip()))
+    if not 2 <= len(subjects) <= 4:
+        return points[:4]
+    selected = []
+    for subject in subjects:
+        matches = [p for p in points if subject.casefold() in p.casefold()]
+        matches.extend(
+            ch.summary
+            for ch in summary.chapters
+            if subject.casefold() in ch.title.casefold()
+        )
+        match = next((p for p in matches if p and p not in selected), None)
+        if match:
+            selected.append(match)
+    # A name can be missing in ASR or abbreviated in the generated text.
+    # Never fabricate an item just to meet a quota.
+    selected.extend(p for p in points if p not in selected)
+    return selected[: len(subjects)]
+
+
+def news_lead(summary):
+    # Prefer two complete sentences over a truncated third or fourth headline.
+    parts = [s.strip() for s in re.split(r"[。；;]", summary.tldr) if s.strip()]
+    lead = "。".join(parts[:2]).rstrip("。") + "。"
+    if len(lead) > 60 and len(summary.chapters) >= 2:
+        lead = "，".join(ch.title for ch in summary.chapters[:2]) + "。"
+    return lead
+
+
+def add_closing(summary, block):
+    points = [p for p in summary.keyTakeaways if p != block.closing]
+    summary.keyTakeaways = [*points[:4], block.closing]
+    summary.chapters = [
+        ch for ch in summary.chapters if block.start - 8 <= ch.seconds < block.end
+    ][:7]
+    summary.chapters.append(
+        Chapter(
+            timestamp=f"{block.end // 60:02d}:{block.end % 60:02d}",
+            seconds=block.end,
+            title="片尾简讯",
+            summary=block.closing,
+        )
+    )
+
+
+def briefing_source(item):
+    s = item.summary
+    # The published episode title often names only the closing feature.
+    # Do not let that title or the appended feature become the day's lead.
+    block = news_block(item)
+    roundup = block is not None and s.keyTakeaways[-1:] == [block.closing]
+    return {
+        "id": item.id,
+        "title": s.tldr if roundup else item.title,
+        "tldr": s.tldr,
+        "points": s.keyTakeaways[:-1] if roundup else s.keyTakeaways,
+        "analysis": [a.model_dump() for a in s.analysis],
+        "watchFor": s.watchFor,
+    }
 
 
 def chapters(raw, text, duration):
@@ -118,13 +189,28 @@ class Summarizer:
         return None
 
     def item(self, c):
-        material = c.rawShownotes + "\n" + c.transcript
+        block = news_block(c)
+        if block:
+            material = block.transcript(c.transcript)
+            payload = {"新闻主体": block.subjects, "新闻段转写": material[:96000]}
+        else:
+            material = c.rawShownotes + "\n" + c.transcript
+            payload = {
+                "标题": c.title,
+                "材料类型": LABEL[c.sourceQuality],
+                "简介": c.rawShownotes,
+                "字幕或语音转写": c.transcript[:96000],
+            }
 
         def parse(doc):
             doc["chapters"] = chapters(
                 doc.get("chapters") or [], material, c.durationSeconds
             )
             summary = Summary.model_validate(doc)
+            if block:
+                summary.keyTakeaways = news_points(summary, block.subjects)
+                if not summary.keyTakeaways:
+                    raise ValueError("missing news")
             allowed = {seconds(m) for m in CLOCK.finditer(material)}
             summary.analysis = summary.analysis[:4]
             if len(material.strip()) > 300 and not summary.analysis:
@@ -143,46 +229,44 @@ class Summarizer:
             summary.watchFor = summary.watchFor[:3]
             summary.chapters = summary.chapters[:8]
             summary.quotes = [q for q in summary.quotes if q and q in material][:2]
-            summary.tldr = summary.tldr[:60]
+            summary.tldr = news_lead(summary) if block else summary.tldr[:60]
             summary.keyTakeaways = summary.keyTakeaways[:5]
             summary.tags = [x.strip("# ") for x in summary.tags if x.strip("# ")][:5]
             return summary
 
         generated = (
-            self.generate(
-                CARD,
-                {
-                    "标题": c.title,
-                    "材料类型": LABEL[c.sourceQuality],
-                    "简介": c.rawShownotes,
-                    "字幕或语音转写": c.transcript[:96000],
-                },
-                parse,
-            )
+            self.generate(CARD + ROUNDUP if block else CARD, payload, parse)
             if material.strip()
             else None
         )
+        if block:
+            # A list of names is not evidence about what happened to them.
+            listing = "、".join(block.subjects)
+            summary = generated or Summary(
+                tldr="本期快讯涉及" + listing + "。" if listing else "新闻快讯",
+                chapters=[
+                    Chapter(
+                        timestamp=f"{block.start // 60:02d}:{block.start % 60:02d}",
+                        seconds=block.start,
+                        title="新闻快讯",
+                        summary=listing,
+                    )
+                ],
+            )
+            add_closing(summary, block)
+        else:
+            summary = generated or extract(c)
         return Item(
             **c.model_dump(),
             sourceQualityLabel=LABEL[c.sourceQuality],
             transcriptExcerpt=c.transcript[:1200],
-            summary=generated or extract(c),
+            summary=summary,
             generatedBy="model" if generated else "extract",
-            summaryVersion=SUMMARY_VERSION if generated else 1,
+            summaryVersion=required_version(c) if generated else 1,
         )
 
     def brief(self, date, items, previous=None):
-        contents = [
-            {
-                "id": i.id,
-                "title": i.title,
-                "tldr": i.summary.tldr,
-                "points": i.summary.keyTakeaways,
-                "analysis": [a.model_dump() for a in i.summary.analysis],
-                "watchFor": i.summary.watchFor,
-            }
-            for i in items
-        ]
+        contents = [briefing_source(i) for i in items]
         fingerprint = hashlib.sha256(
             (BRIEF + json.dumps(contents, sort_keys=True)).encode()
         ).hexdigest()
@@ -217,7 +301,7 @@ class Summarizer:
 
         return self.generate(BRIEF, contents[:60], parse) or Briefing(
             **meta,
-            headline=items[0].title,
+            headline=contents[0]["title"],
             overview=f"今日更新 {len(items)} 条，以下内容按发布时间排列。",
             highlights=[
                 dict(topic=i.creatorName, summary=i.summary.tldr, relatedItemIds=[i.id])

@@ -9,7 +9,7 @@ from .adapters.xiaoyuzhou import XiaoyuzhouAdapter
 from .models import RANK, Creator, now
 from .notifier import notify
 from .storage import better, load, save
-from .summarizer import SUMMARY_VERSION, Summarizer
+from .summarizer import Summarizer, required_version
 
 ADAPTERS = {"xiaoyuzhou": XiaoyuzhouAdapter, "bilibili": BilibiliAdapter}
 
@@ -22,7 +22,7 @@ def sync(settings):
         k: RANK[v.sourceQuality]
         for k, v in items.items()
         if not settings.key
-        or (v.generatedBy == "model" and v.summaryVersion >= SUMMARY_VERSION)
+        or (v.generatedBy == "model" and v.summaryVersion >= required_version(v))
     }
     creators = {}
     events = []
