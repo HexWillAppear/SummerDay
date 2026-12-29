@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useExposure } from "./utils/exposure";
 import * as mobile from "./utils/mobile";
+import { ReaderError } from "./utils/readerStore";
 import Fuse from "fuse.js";
 import {
   SlidersHorizontal,
@@ -87,6 +88,7 @@ export default function App() {
   const [preview, setPreview] = useState(false);
   const [folder, setFolder] = useState(false);
   const [reader, setReader] = useState("");
+  const [recovery, setRecovery] = useState("");
   const [unreadStart, snapshotRead] = useState<string[]>([]);
   const manualUnread = useRef(new Set<string>());
   const [dark, setDark] = useState(() => readStorage("dark", false));
@@ -327,6 +329,7 @@ export default function App() {
     clock.current = window.setTimeout(check, b ? 12000 : 2500);
   }
   async function load(b?: Binding) {
+    setRecovery("");
     try {
       if (b) {
         const cfg = await remoteConfig(b);
@@ -357,6 +360,7 @@ export default function App() {
   function applySnapshot(
     data: NonNullable<Awaited<ReturnType<typeof mobile.restore>>>,
   ) {
+    setRecovery("");
     setReader(data.repository);
     setLive((current) =>
       reader === data.repository &&
@@ -384,6 +388,7 @@ export default function App() {
     }
   }
   async function begin() {
+    setReady(false);
     if (local || (binding && !mobile.hasPairRequest())) {
       await load(binding).catch(() => {});
       return;
@@ -395,12 +400,16 @@ export default function App() {
         return;
       }
       bind(undefined);
-      remember("binding", null);
+      if (binding) remember("binding", null);
       applySnapshot(data);
       await refreshReader();
-    } catch {
+    } catch (error) {
       setReady(true);
-      report("未能打开私人信息流，请检查网络或在设置中重新配对");
+      setRecovery(
+        error instanceof ReaderError
+          ? error.message
+          : "暂时打不开私人晨报。请检查网络并重试，或重新打开私人入口。",
+      );
     }
   }
   async function pairDevice(value: string) {
@@ -409,6 +418,7 @@ export default function App() {
     setPreview(false);
     applySnapshot(data);
     toast("私人阅读已启用");
+    await refreshReader();
   }
   async function unpair() {
     await mobile.unpair();
@@ -649,6 +659,24 @@ export default function App() {
           <RefreshCw className="animate-spin" />
           读取订阅中
         </div>
+      ) : recovery && !active ? (
+        <main className="onboard page">
+          <section className="panel recovery" role="alert">
+            <h1>恢复私人阅读</h1>
+            <p>{recovery}</p>
+            <div className="row flex-wrap">
+              <button className="btn primary" onClick={begin}>
+                重新读取
+              </button>
+              <button className="btn ghost" onClick={() => open("pair")}>
+                输入配对码
+              </button>
+              <button className="subtle" onClick={() => load().catch(() => {})}>
+                查看公开首页
+              </button>
+            </div>
+          </section>
+        </main>
       ) : !active ? (
         <EmptyOnboarding
           examples={demo.feed}
@@ -767,8 +795,9 @@ export default function App() {
           <aside>{right}</aside>
         </main>
       )}
-      {modal === "settings" && (
+      {(modal === "settings" || modal === "pair") && (
         <SettingsModal
+          startPairing={modal === "pair"}
           close={close}
           connect={connect}
           binding={binding}

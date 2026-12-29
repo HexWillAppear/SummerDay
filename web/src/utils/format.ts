@@ -122,5 +122,11 @@ export const readStorage = <T>(key: string, fallback: T): T => {
     return fallback;
   }
 };
-export const remember = (key: string, value: unknown) =>
-  localStorage.setItem("summerday:" + key, JSON.stringify(value));
+export function remember(key: string, value: unknown) {
+  try {
+    localStorage.setItem("summerday:" + key, JSON.stringify(value));
+  } catch (error) {
+    // Preferences must not prevent the reader or the recovery screen loading.
+    if (key !== "read" && key !== "dark" && key !== "stars") throw error;
+  }
+}

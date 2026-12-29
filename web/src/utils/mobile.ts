@@ -1,6 +1,13 @@
 import type { Feed, Health, Item } from "../types/feed";
+import {
+  markPaired,
+  readDevice,
+  removeDevice,
+  retained,
+  saveDevice,
+  type Device,
+} from "./readerStore";
 type Snapshot = { feed: Feed; status: Health; repository: string };
-type Device = { key: CryptoKey; packet: ArrayBuffer };
 const magic = "SD01";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -14,35 +21,6 @@ if (location.hash.startsWith("#pair=")) {
   history.replaceState(null, "", location.pathname + location.search);
 }
 export const hasPairRequest = () => pending !== undefined;
-const dbName =
-  "summerday-reader:" + location.pathname.replace(/index\.html$/, "");
-async function storage(mode: "get" | "set" | "delete", device?: Device) {
-  const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open(dbName, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore("device");
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-  try {
-    return await new Promise<Device | undefined>((resolve, reject) => {
-      const tx = db.transaction(
-        "device",
-        mode === "get" ? "readonly" : "readwrite",
-      );
-      const store = tx.objectStore("device");
-      const r =
-        mode === "get"
-          ? store.get("pair")
-          : mode === "set"
-            ? store.put(device, "pair")
-            : store.delete("pair");
-      tx.oncomplete = () => resolve(mode === "get" ? r.result : undefined);
-      tx.onabort = () => reject(tx.error);
-    });
-  } finally {
-    db.close();
-  }
-}
 export async function decode<T>(
   packet: ArrayBuffer,
   key: CryptoKey,
@@ -120,6 +98,32 @@ async function snapshot(device: Device) {
     throw Error("快照格式无法识别。");
   return result;
 }
+async function download(key: CryptoKey) {
+  const device = { key, packet: await fetchPacket("feed.bin") };
+  const result = await snapshot(device);
+  await saveDevice(device);
+  active = device;
+  lastVerified = Date.now();
+  return result;
+}
+
+async function openReader(key: CryptoKey, saved?: Device) {
+  // Authenticate the cache with the supplied key, even when opened from a
+  // shortcut. Never show another reader's cached data on a key mismatch.
+  if (saved?.packet) {
+    const cached = { key, packet: saved.packet };
+    const result = await snapshot(cached).catch(() => undefined);
+    if (result) {
+      active = cached;
+      markPaired(true);
+      lastVerified = 0;
+      return result;
+    }
+  }
+  // A damaged packet can be replaced without replacing a valid device key.
+  return download(key);
+}
+
 export async function pair(code: string) {
   const value = code.trim().split("#pair=").at(-1)!;
   if (!/^[a-zA-Z0-9_-]{43}$/.test(value)) throw Error("配对码格式有误。");
@@ -134,21 +138,18 @@ export async function pair(code: string) {
     false,
     ["decrypt"],
   );
-  const device = { key, packet: await fetchPacket("feed.bin") };
-  const result = await snapshot(device);
-  await storage("set", device);
-  active = device;
+  // An explicit private link can restore access after local data was cleared.
+  const saved = await readDevice().catch(() => undefined);
+  const result = await openReader(key, saved);
   pending = undefined;
-  lastVerified = Date.now();
+  void retained(true);
   return result;
 }
 export async function restore() {
   if (hasPairRequest()) return pair(pending!);
-  const device = await storage("get").catch(() => undefined);
+  const device = await readDevice();
   if (!device) return;
-  const data = await snapshot(device);
-  active = device;
-  return data;
+  return openReader(device.key, device);
 }
 export async function refresh(force = false) {
   const device = active;
@@ -160,15 +161,22 @@ export async function refresh(force = false) {
   const old = await snapshot(device);
   if (Date.parse(data.feed.generatedAt!) < Date.parse(old.feed.generatedAt!))
     throw Error("已保留更新的本机快照。");
-  await storage("set", next);
+  if (active !== device) return;
+  await saveDevice(next);
   if (active !== device) return;
   active = next;
   return data;
 }
 export async function unpair() {
+  const previous = active;
   active = undefined;
-  pending = undefined;
-  await storage("delete");
+  try {
+    await removeDevice();
+    pending = undefined;
+  } catch (error) {
+    active = previous;
+    throw error;
+  }
 }
 export async function historyMonth(month: string) {
   if (!active || !/^\d{4}-\d{2}$/.test(month)) throw Error();

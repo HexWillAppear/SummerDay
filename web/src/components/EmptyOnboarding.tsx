@@ -180,10 +180,17 @@ export function EmptyOnboarding({
         </section>
       </div>
       <footer className="row between">
-        <span className="row">
-          <LockKeyhole size={14} />
-          {connected ? "私人空间已连接" : "订阅默认保存在当前浏览器"}
-        </span>
+        {connected ? (
+          <span className="row">
+            <LockKeyhole size={14} />
+            私人空间已连接
+          </span>
+        ) : (
+          <button className="row subtle" onClick={() => open("pair")}>
+            <LockKeyhole size={14} />
+            已有私人订阅？恢复阅读
+          </button>
+        )}
         <SiteLink href={guide}>
           <BookOpen size={15} />3 分钟自部署指南
         </SiteLink>

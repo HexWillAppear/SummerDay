@@ -97,4 +97,4 @@ export type Health = {
 };
 export type Binding = { repo: string; branch: string; token: string };
 export type Modal =
-  "add" | "batch" | "manage" | "settings" | "filters" | "tools" | null;
+  "add" | "batch" | "manage" | "settings" | "pair" | "filters" | "tools" | null;

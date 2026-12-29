@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LockKeyhole, Monitor, Check, BookOpen } from "lucide-react";
 import { Dialog, SiteLink } from "./Common";
 import type { Binding } from "../types/feed";
 import { guide } from "../utils/format";
 import { local, canPick } from "../utils/githubSync";
+import { ReaderError, retained } from "../utils/readerStore";
 
 type Props = {
+  startPairing: boolean;
   close: () => void;
   binding?: Binding;
   connect: (b?: Binding, persist?: boolean) => Promise<void>;
@@ -18,6 +20,7 @@ type Props = {
   unpair: () => Promise<void>;
 };
 export function SettingsModal({
+  startPairing,
   binding,
   connect,
   close,
@@ -36,6 +39,10 @@ export function SettingsModal({
   const [working, wait] = useState(false);
   const [persist, retain] = useState(false);
   const [code, setCode] = useState("");
+  const [durable, setDurable] = useState<boolean>();
+  useEffect(() => {
+    if (reader) void retained().then(setDurable);
+  }, [reader]);
   if (reader)
     return (
       <Dialog title="私人阅读" close={close}>
@@ -47,6 +54,33 @@ export function SettingsModal({
           当前设备可以阅读订阅和晨报。北京时间 01:15、08:45、20:45
           自动抓取，打开页面时获取最新结果。
         </p>
+        <section className="retention" aria-live="polite">
+          <strong>{durable ? "已启用持久存储" : "已记住此浏览器"}</strong>
+          <p className="help">
+            {durable === false ? "浏览器仍可能在空间不足时回收站点数据。" : ""}
+            清除站点数据后，可用私人入口或配对码恢复订阅。
+          </p>
+          {durable === false && (
+            <button
+              className="subtle"
+              disabled={working}
+              onClick={async () => {
+                wait(true);
+                const granted = await retained(true);
+                setDurable(granted);
+                error(
+                  granted
+                    ? ""
+                    : "浏览器这次没有启用持久存储，原有配对仍然有效。",
+                );
+                wait(false);
+              }}
+            >
+              申请持久存储
+            </button>
+          )}
+          {message && <p role="alert">{message}</p>}
+        </section>
         <SiteLink
           cls="btn primary"
           href={
@@ -72,12 +106,25 @@ export function SettingsModal({
           查看云端任务
         </SiteLink>
         <div className="end row">
-          <button className="btn ghost" onClick={unpair}>
+          <button
+            className="btn ghost"
+            disabled={working}
+            onClick={async () => {
+              wait(true);
+              try {
+                await unpair();
+              } catch {
+                error("移除失败，请关闭其他阅读页面后重试。");
+              } finally {
+                wait(false);
+              }
+            }}
+          >
             移除此设备的阅读权限
           </button>
         </div>
         <p className="help">
-          断开会清除此浏览器保存的配对密钥和缓存。妥善保管配对二维码，持有者可读取晨报。
+          断开会清除此浏览器保存的配对密钥和缓存。请妥善保管私人入口和二维码，持有者可重新配对。
         </p>
       </Dialog>
     );
@@ -107,7 +154,7 @@ export function SettingsModal({
   return (
     <Dialog title="设置" close={close}>
       {!local && !binding && (
-        <details className="pairBox">
+        <details className="pairBox" open={startPairing || undefined}>
           <summary>配对私人阅读设备</summary>
           <p className="help">
             用系统相机扫描私人二维码即可连接，也可以粘贴配对码。请仅在自己的设备上操作。
@@ -129,8 +176,12 @@ export function SettingsModal({
               wait(true);
               try {
                 await pairDevice(code);
-              } catch {
-                error("配对失败，请检查配对码和网络。");
+              } catch (e) {
+                error(
+                  e instanceof ReaderError
+                    ? e.message
+                    : "配对失败，请检查配对码和网络。",
+                );
               } finally {
                 wait(false);
               }
