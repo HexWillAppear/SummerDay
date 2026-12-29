@@ -1,6 +1,7 @@
 import type { Feed, Health, Item } from "../types/feed";
 import {
   markPaired,
+  previouslyPaired,
   readDevice,
   removeDevice,
   retained,
@@ -149,7 +150,11 @@ export async function restore() {
   if (hasPairRequest()) return pair(pending!);
   const device = await readDevice();
   if (!device) return;
-  return openReader(device.key, device);
+  const migrate = !previouslyPaired();
+  const result = await openReader(device.key, device);
+  // Readers paired before the retention feature get the same one-time request.
+  if (migrate) void retained(true);
+  return result;
 }
 export async function refresh(force = false) {
   const device = active;

@@ -15,6 +15,7 @@ web/public/data/feed.local.json
 web/public/data/local/
 data/local/
 data/generated/
+data/subtitles/
 *.local.json
 .private/
 *.local.*

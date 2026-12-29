@@ -18,7 +18,7 @@ export function markPaired(value: boolean) {
   }
 }
 
-function previouslyPaired() {
+export function previouslyPaired() {
   try {
     return localStorage.getItem(marker) === "1";
   } catch {

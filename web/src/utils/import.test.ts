@@ -1,6 +1,6 @@
 import { test, expect } from "vitest";
 import { parseLink, parseInput, config, opml } from "./importExport";
-import { day, duration, safe, jump } from "./format";
+import { captionLink, day, duration, safe, jump, videoNotice } from "./format";
 import { demoData } from "../data/demoFixture";
 test("normalize share links and reject unrelated hosts", () => {
   expect(parseLink("UID 123")?.sourceId).toBe("123");
@@ -35,4 +35,21 @@ test("use Shanghai day, elapsed time and optional deep links", () => {
   expect(duration(3644)).toBe("01:00:44");
   expect(safe("javascript:alert(1)")).toBe("");
   expect(jump(demoData().feed.items[1], 35)).toContain("?t=35");
+});
+test("video access messages and subtitle editor links are scoped to a known video", () => {
+  const i = demoData().feed.items[1];
+  expect(
+    videoNotice({
+      ...i,
+      platform: "bilibili",
+      sourceQuality: "shownotes_only",
+      sourceIssue: "preview",
+    }),
+  ).toContain("试看");
+  expect(videoNotice({ ...i, sourceQuality: "imported_subtitle" })).toBe("");
+  expect(captionLink("user/private", "BV1234567890")).toBe(
+    "https://github.com/user/private/new/main?filename=data/subtitles/BV1234567890.srt",
+  );
+  expect(captionLink("user/private", "../config")).toBe("");
+  expect(captionLink("", "BV1234567890")).toBe("");
 });

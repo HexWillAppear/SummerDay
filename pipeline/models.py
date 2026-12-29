@@ -5,13 +5,30 @@ from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_val
 
 TZ = timezone(timedelta(hours=8))
 Platform = Literal["xiaoyuzhou", "bilibili"]
-Quality = Literal["official_subtitle", "asr_transcript", "shownotes_only"]
+Quality = Literal[
+    "official_subtitle", "imported_subtitle", "asr_transcript", "shownotes_only"
+]
+SourceIssue = Literal[
+    "",
+    "preview",
+    "multipart",
+    "no_transcript",
+    "disabled",
+    "duration",
+    "incomplete_subtitle",
+]
 LABEL = {
     "official_subtitle": "官方字幕总结",
+    "imported_subtitle": "导入字幕总结",
     "asr_transcript": "全文转录总结",
     "shownotes_only": "简介解析总结",
 }
-RANK = {"official_subtitle": 3, "asr_transcript": 2, "shownotes_only": 1}
+RANK = {
+    "official_subtitle": 3,
+    "imported_subtitle": 3,
+    "asr_transcript": 2,
+    "shownotes_only": 1,
+}
 
 
 def now():
@@ -115,6 +132,7 @@ class Story(BaseModel):
     durationSeconds: int = 0
     rawShownotes: str = ""
     sourceQuality: Quality = "shownotes_only"
+    sourceIssue: SourceIssue = ""
 
     @field_validator("publishedAt")
     @classmethod

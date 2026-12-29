@@ -1,0 +1,221 @@
+import json
+from datetime import timedelta
+
+import pytest
+
+from pipeline import asr, engine
+from pipeline.adapters import bilibili
+from pipeline.captions import full_captions, imported, subtitle_file
+from pipeline.config import Settings
+from pipeline.models import Candidate, Config, Feed, now
+from pipeline.privacy import check
+from pipeline.storage import load, save
+from pipeline.summarizer import Summarizer
+
+VIDEO = "BV1abcdefghj"
+SRT = """1
+00:00:01,100 --> 00:00:25,500
+开场。
+
+2
+00:00:26,700 --> 00:00:59,100
+例子。
+
+3
+00:01:00,100 --> 00:01:29,200
+总结。
+"""
+
+
+@pytest.fixture
+def settings(tmp_path, monkeypatch):
+    s = Settings()
+    s.data = tmp_path / "generated"
+    s.subtitles = tmp_path / "subtitles"
+    s.subtitles.mkdir()
+    s.key = ""
+    s.asr_enabled = True
+    s.offline = tmp_path
+    s.subscriptions = lambda: Config(subscriptions=["123"])
+    monkeypatch.setattr(engine, "notify", lambda _: None)
+    return s
+
+
+def video():
+    return Candidate(
+        id="bilibili:" + VIDEO,
+        sourceId=VIDEO,
+        platform="bilibili",
+        creatorId="bilibili:123",
+        creatorName="example",
+        title="Example",
+        url="https://example.org",
+        publishedAt=now() - timedelta(days=2),
+        rawShownotes="主讲人分享了一个例子。\n付费咨询请联系作者。",
+        sourceIssue="preview",
+        durationSeconds=90,
+    )
+
+
+@pytest.mark.parametrize("extension", [".srt", ".vtt", ".json"])
+def test_timecoded_files_and_partial_rejection(settings, extension):
+    body = subtitle_file(SRT)
+    content = {
+        ".srt": SRT,
+        ".vtt": "WEBVTT\n\n" + SRT.replace(",", "."),
+        ".json": json.dumps({"body": body}),
+    }[extension]
+    path = settings.subtitles / (VIDEO + extension)
+    path.write_text(content, encoding="utf-8-sig")
+    text, error = imported(settings.subtitles, VIDEO, 90)
+    assert "[01:00] 总结。" in text and not error
+    assert imported(settings.subtitles, VIDEO, 800) == ("", "incomplete_subtitle")
+    assert not full_captions(body[1:], 90)
+    assert not full_captions(body[:2], 90)
+    assert not full_captions(body[::-1], 90)
+    path.write_text("broken", encoding="utf8")
+    assert imported(settings.subtitles, VIDEO, 90) == ("", "incomplete_subtitle")
+    with pytest.raises(ValueError):
+        check("data/subtitles/" + path.name, b"captions", [], True)
+    check("data/subtitles/" + path.name, b"captions", [], False)
+
+
+def test_prefer_complete_caption_track_even_when_first_track_partial(
+    settings, monkeypatch
+):
+    a = bilibili.BilibiliAdapter(settings)
+    tracks = [{"lan": "zh-cn", "subtitle_url": "//example.hdslb.com/preview"}]
+    monkeypatch.setattr(
+        a, "api", lambda *args, **kw: {"subtitle": {"subtitles": tracks}}
+    )
+
+    class Reply:
+        def __init__(self, url):
+            self.url = url
+
+        def raise_for_status(self):
+            return self
+
+        def json(self):
+            rows = subtitle_file(SRT)
+            return {"body": rows[:1] if self.url.endswith("preview") else rows}
+
+    monkeypatch.setattr(a.client, "get", Reply)
+    view = {
+        "duration": 90,
+        "subtitle": {
+            "list": [{"lan": "ai-zh", "subtitle_url": "//example.hdslb.com/complete"}]
+        },
+    }
+    assert "总结。" in a.transcript(VIDEO, 1, view)
+    a.close()
+
+
+def test_try_full_video_after_audio_failures_only_for_offline_decoder(
+    settings, monkeypatch
+):
+    a = bilibili.BilibiliAdapter(settings)
+    formats = []
+
+    def api(*args, **kw):
+        formats.append(kw["fnval"])
+        if formats[-1] == 16:
+            return {
+                "timelength": 90000,
+                "dash": {
+                    "audio": [
+                        {
+                            "bandwidth": 32,
+                            "baseUrl": "//a.bilivideo.com/audio",
+                            "backupUrl": ["//b.bilivideo.com/audio"],
+                        }
+                    ]
+                },
+            }
+        return {
+            "timelength": 90000,
+            "durl": [{"length": 90000, "url": "//c.bilivideo.com/video"}],
+        }
+
+    def transcribe(s, address, duration, referer):
+        return "full" if address.endswith("/video") else ""
+
+    monkeypatch.setattr(a, "api", api)
+    monkeypatch.setattr(bilibili, "transcribe", transcribe)
+    assert a.audio(VIDEO, 1, 90) == "full" and formats == [16, 0]
+    formats.clear()
+    settings.offline = None
+    assert a.audio(VIDEO, 1, 90) == "" and formats == [16]
+    assert asr.download("https://other.akamaized.net/data", "") is None
+    a.close()
+
+
+@pytest.mark.parametrize(
+    "media",
+    [
+        {"is_preview": True, "timelength": 90000},
+        {"timelength": 9000},
+        {
+            "timelength": 90000,
+            "durl": [{"length": 6000, "url": "//a.bilivideo.com/clip"}],
+        },
+    ],
+)
+def test_no_retry_or_transcription_of_preview_media(settings, monkeypatch, media):
+    a = bilibili.BilibiliAdapter(settings)
+
+    def api(*args, **kw):
+        assert kw["fnval"] == 16
+        return media
+
+    monkeypatch.setattr(a, "api", api)
+    monkeypatch.setattr(bilibili, "transcribe", lambda *args: pytest.fail("trial"))
+    assert not a.audio(VIDEO, 1, 90)
+    a.close()
+
+
+def test_subtitle_upgrade_and_dated_digest_without_platform_access(
+    settings, monkeypatch
+):
+    class Offline:
+        def __init__(self, settings):
+            pass
+
+        def resolve_subscription(self, sub):
+            raise ValueError("platform unavailable")
+
+        def close(self):
+            pass
+
+    monkeypatch.setitem(engine.ADAPTERS, "bilibili", Offline)
+    ai = Summarizer(settings)
+    old = ai.item(video())
+    assert not old.summary.analysis and "付费" not in old.summary.tldr
+    old_brief = ai.brief(str(old.publishedAt.date()), [old])
+    feed = Feed(generatedAt=now(), dailyBriefings=[old_brief])
+    save(settings.data, feed, {old.id: old}, {}, settings.days)
+    path = settings.subtitles / (VIDEO + ".srt")
+    path.write_text(SRT, encoding="utf8")
+    assert engine.sync(settings)["updates"] == 1
+    feed, items = load(settings.data)
+    assert items[old.id].sourceQuality == "imported_subtitle"
+    assert not items[old.id].sourceIssue and "总结。" in items[old.id].transcriptExcerpt
+    assert feed.dailyBriefings[0].fingerprint != old_brief.fingerprint
+    assert engine.sync(settings)["updates"] == 0
+    settings.subscriptions = lambda: Config(subscriptions=[])
+    assert engine.sync(settings)["updates"] == 0
+    assert not load(settings.data)[1]
+
+
+def test_only_full_story_drives_digest_when_available(settings):
+    ai = Summarizer(settings)
+    teaser = ai.item(video())
+    full = video()
+    full.id += "x"
+    full.sourceQuality = "official_subtitle"
+    full.sourceIssue = ""
+    full.transcript = "这是正文中的完整例子。"
+    result = ai.brief("2026-01-01", [teaser, ai.item(full)])
+    assert result.itemCount == 1 and result.highlights[0].relatedItemIds == [full.id]
+    assert engine.retry_videos({teaser.id: teaser}, teaser.creatorId, 30) == [VIDEO]
+    assert not engine.retry_videos({teaser.id: teaser}, teaser.creatorId, 1)

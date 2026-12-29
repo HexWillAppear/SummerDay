@@ -40,6 +40,26 @@ def required_version(story):
     return NEWS_VERSION if news_block(story) else SUMMARY_VERSION
 
 
+def video_preview(story):
+    return story.platform == "bilibili" and story.sourceQuality == "shownotes_only"
+
+
+def description_preview(story):
+    # Preserve a short original excerpt, without generating commentary from an ad.
+    excerpt = next(
+        (
+            line.strip()
+            for line in story.rawShownotes.splitlines()
+            if line.strip()
+            and not re.search(r"https?://|付费咨询|加微信|联系方式|谨防诈骗", line)
+        ),
+        "",
+    )
+    if len(excerpt) > 150:
+        excerpt = excerpt[:148] + "…"
+    return Summary(tldr=excerpt or "本期暂无可用的文字简介。")
+
+
 def news_points(summary, subjects):
     """Give listed stories one slot each before allowing extra details."""
     points = list(dict.fromkeys(p.strip() for p in summary.keyTakeaways if p.strip()))
@@ -123,7 +143,7 @@ def chapters(raw, text, duration):
 
 
 def extract(candidate):
-    notes = candidate.rawShownotes or candidate.transcript
+    notes = candidate.transcript or candidate.rawShownotes
     lines = [
         x.strip()
         for x in re.split(r"[\r\n]+|(?<=。)", notes)
@@ -189,6 +209,13 @@ class Summarizer:
         return None
 
     def item(self, c):
+        if video_preview(c):
+            return Item(
+                **c.model_dump(),
+                sourceQualityLabel="仅有简介",
+                summary=description_preview(c),
+                generatedBy="extract",
+            )
         block = news_block(c)
         if block:
             material = block.transcript(c.transcript)
@@ -266,6 +293,9 @@ class Summarizer:
         )
 
     def brief(self, date, items, previous=None):
+        # An unavailable video should not displace a full story in the digest.
+        complete = [i for i in items if not video_preview(i)]
+        items = complete or items
         contents = [briefing_source(i) for i in items]
         fingerprint = hashlib.sha256(
             (BRIEF + json.dumps(contents, sort_keys=True)).encode()
@@ -299,7 +329,8 @@ class Summarizer:
                 raise ValueError("empty")
             return brief
 
-        return self.generate(BRIEF, contents[:60], parse) or Briefing(
+        generated = self.generate(BRIEF, contents[:60], parse) if complete else None
+        return generated or Briefing(
             **meta,
             headline=contents[0]["title"],
             overview=f"今日更新 {len(items)} 条，以下内容按发布时间排列。",

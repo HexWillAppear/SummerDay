@@ -7,12 +7,14 @@ from urllib.parse import urlencode, urlsplit
 import httpx
 
 from ..asr import transcribe
+from ..captions import full_captions, imported, subtitles
 from ..models import Candidate, Creator
 from ..url_parser import parse_link
 from .base import SourceAdapter, https
 
 HOME = "https://www.bilibili.com/"
 API = "https://api.bilibili.com/x/"
+__all__ = ["BilibiliAdapter", "sign", "subtitles"]
 MIX = [
     46,
     47,
@@ -57,18 +59,6 @@ def sign(params, key):
     }
     mix = "".join(key[i] for i in MIX)
     return clean | {"w_rid": hashlib.md5((urlencode(clean) + mix).encode()).hexdigest()}
-
-
-def subtitles(lines):
-    chunks = []
-    last = -30
-    for row in lines:
-        sec = int(row["from"])
-        if sec - last >= 30:
-            chunks.append(f"\n[{sec // 60:02d}:{sec % 60:02d}]")
-            last = sec
-        chunks.append(row["content"].strip())
-    return " ".join(chunks).strip()
 
 
 class BilibiliAdapter(SourceAdapter):
@@ -203,66 +193,82 @@ class BilibiliAdapter(SourceAdapter):
         tracks = (view.get("subtitle") or {}).get("list") or []
         with suppress(Exception):
             data = self.api("player/wbi/v2", True, bvid=vid, cid=cid)
-            tracks = data["subtitle"]["subtitles"] or tracks
+            tracks = (data["subtitle"]["subtitles"] or []) + tracks
         langs = ["zh-cn", "zh-hans", "ai-zh", "zh-tw", "zh-hant"]
 
         def rank(t):
-            lang = t["lan"].lower()
+            lang = (t.get("lan") or "").lower()
             return langs.index(lang) if lang in langs else 6
 
+        tried = set()
         for track in sorted(tracks, key=rank):
             url = https(track.get("subtitle_url"))
-            if not (urlsplit(url).hostname or "").endswith(
+            if url in tried or not (urlsplit(url).hostname or "").endswith(
                 (".hdslb.com", ".bilivideo.com", ".bilibili.com")
             ):
                 continue
+            tried.add(url)
             with suppress(Exception):
                 lines = self.client.get(url).raise_for_status().json()["body"]
-                if lines:
-                    return subtitles(lines)
-        return ""
-
-    def audio(self, vid, cid, duration):
-        if not self.settings.asr_enabled:
-            return ""
-        with suppress(Exception):
-            media = self.api(
-                "player/wbi/playurl", True, bvid=vid, cid=cid, fnval=16, qn=16
-            )
-            if (
-                media.get("is_preview")
-                or (media.get("timelength") or 0) < duration * 960
-            ):
-                return ""
-            audio = (media.get("dash") or {}).get("audio")
-            if audio:
-                stream = min(audio, key=lambda a: a["bandwidth"])
-                url = stream.get("baseUrl") or stream.get("base_url")
-            elif self.settings.offline and len(media.get("durl", [])) == 1:
-                stream = media["durl"][0]
-                if (stream.get("length") or 0) < duration * 960:
-                    return ""
-                url = stream["url"]
-            else:
-                return ""
-            backup = stream.get("backupUrl") or stream.get("backup_url") or []
-            for address in [url] + backup[:1]:
-                if text := transcribe(
-                    self.settings, https(address), duration, f"{HOME}video/{vid}/"
-                ):
+                if text := full_captions(lines, view["duration"]):
                     return text
         return ""
 
+    def audio(self, vid, cid, duration):
+        if (
+            not self.settings.asr_enabled
+            or not 0 < duration <= self.settings.asr_minutes * 60
+        ):
+            return ""
+        # Only the offline decoder can extract speech from a combined video.
+        # Never send that larger stream to an external speech service.
+        formats = (16, 0) if self.settings.offline else (16,)
+        tried = set()
+        for fmt in formats:
+            try:
+                media = self.api(
+                    "player/wbi/playurl", True, bvid=vid, cid=cid, fnval=fmt, qn=16
+                )
+                if (
+                    media.get("is_preview")
+                    or (media.get("timelength") or 0) < duration * 960
+                ):
+                    return ""
+                audio = (media.get("dash") or {}).get("audio")
+                if audio:
+                    stream = min(audio, key=lambda a: a["bandwidth"])
+                    url = stream.get("baseUrl") or stream.get("base_url")
+                elif self.settings.offline and len(media.get("durl") or []) == 1:
+                    stream = media["durl"][0]
+                    if (stream.get("length") or 0) < duration * 960:
+                        return ""
+                    url = stream["url"]
+                else:
+                    continue
+                backup = stream.get("backupUrl") or stream.get("backup_url") or []
+                for address in [url] + backup[:2]:
+                    address = https(address)
+                    if not address or address in tried:
+                        continue
+                    tried.add(address)
+                    if text := transcribe(
+                        self.settings, address, duration, f"{HOME}video/{vid}/"
+                    ):
+                        return text
+            except (httpx.HTTPError, ValueError, KeyError, TypeError):
+                continue
+        return ""
+
     def fetch_recent(self, sub, limit, existing_quality):
+        self.unavailable = {}
         try:
             videos = self.recent(sub.sourceId)
         except (httpx.HTTPError, KeyError, ValueError, TypeError):
             videos = self.search_recent(sub)
         result = []
         failed = 0
-        for vid in list(dict.fromkeys(videos))[
-            : (30 if hasattr(self, "last_seen") else limit)
-        ]:
+        current = videos[:30] if hasattr(self, "last_seen") else videos[:limit]
+        for vid in dict.fromkeys([*current, *getattr(self, "retry_videos", [])]):
             key = "bilibili:" + vid
             old = existing_quality.get(key, 0)
             if old >= 3:
@@ -279,18 +285,37 @@ class BilibiliAdapter(SourceAdapter):
             sub.name = owner["name"]
             sub.avatar = https(owner.get("face"))
             # A trial clip or the first part of a series cannot represent the whole video.
-            preview = (
-                view.get("is_upower_preview")
-                or (view.get("is_upower_exclusive") and not view.get("is_upower_play"))
-                or len(view.get("pages") or []) > 1
-            )
-            transcript = "" if preview else self.transcript(vid, view["cid"], view)
+            blocked = ""
+            if view.get("is_upower_preview") or (
+                view.get("is_upower_exclusive") and not view.get("is_upower_play")
+            ):
+                blocked = "preview"
+            elif len(view.get("pages") or []) > 1:
+                blocked = "multipart"
+            transcript = "" if blocked else self.transcript(vid, view["cid"], view)
             quality = "official_subtitle" if transcript else "shownotes_only"
-            if not preview and not transcript and old < 2:
-                transcript = self.audio(vid, view["cid"], view["duration"])
+            issue = blocked
+            if not transcript:
+                transcript, invalid = imported(
+                    self.settings.subtitles, vid, view["duration"]
+                )
                 if transcript:
-                    quality = "asr_transcript"
+                    quality = "imported_subtitle"
+                elif not blocked and old < 2:
+                    if not self.settings.asr_enabled:
+                        issue = "disabled"
+                    elif not 0 < view["duration"] <= self.settings.asr_minutes * 60:
+                        issue = "duration"
+                    else:
+                        transcript = self.audio(vid, view["cid"], view["duration"])
+                        if transcript:
+                            quality = "asr_transcript"
+                        else:
+                            issue = "no_transcript"
+                issue = "" if transcript else invalid or issue
             if old and not transcript:
+                if old == 1:
+                    self.unavailable[key] = issue
                 continue
             result.append(
                 Candidate(
@@ -308,6 +333,7 @@ class BilibiliAdapter(SourceAdapter):
                     rawShownotes=(view.get("desc") or "")[:8000],
                     transcript=transcript,
                     sourceQuality=quality,
+                    sourceIssue=issue,
                 )
             )
         if failed and not result:

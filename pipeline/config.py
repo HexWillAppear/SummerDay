@@ -22,6 +22,7 @@ class Settings:
             load_dotenv(ROOT / ".env")
         self.local = local
         self.data = LOCAL if local else ROOT / "data/generated"
+        self.subtitles = ROOT / "data/subtitles"
         self.key = os.getenv("LLM_API_KEY", "")
         self.base = os.getenv("LLM_BASE_URL") or API
         self.model = os.getenv("LLM_MODEL") or "deepseek-flash"

@@ -836,7 +836,11 @@ export default function App() {
         </Dialog>
       )}
       {detail && (
-        <DetailDrawer {...action(detail)} close={() => show(undefined)} />
+        <DetailDrawer
+          {...action(detail)}
+          reader={reader}
+          close={() => show(undefined)}
+        />
       )}
       {flash && (
         <div role="status" className="toast">

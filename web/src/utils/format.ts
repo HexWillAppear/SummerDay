@@ -37,6 +37,39 @@ export function safe(url?: string) {
 }
 export const jump = (i: Item, t: number) =>
   safe(i.url) + (i.platform === "bilibili" ? "?t=" + t : "");
+export function videoNotice(i: Item) {
+  if (i.platform !== "bilibili" || i.sourceQuality !== "shownotes_only")
+    return "";
+  switch (i.sourceIssue) {
+    case "preview":
+      return "B 站仅向同步任务开放试看，未取得完整字幕或音频。";
+    case "multipart":
+      return "这是多分集视频，尚未取得所有分集的完整内容。";
+    case "disabled":
+      return "未取得完整字幕，当前同步任务未开启语音转写。";
+    case "duration":
+      return "未取得完整字幕，视频时长不在当前转写范围内。";
+    case "incomplete_subtitle":
+      return "导入的字幕未通过时间范围或格式检查，请检查是否包含全片。";
+    default:
+      return "暂时未取得完整字幕或音频，后续同步会重试。";
+  }
+}
+
+export function captionLink(repo: string, video: string) {
+  if (
+    !/^[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+$/.test(repo) ||
+    !/^BV[a-zA-Z0-9]{10}$/.test(video)
+  )
+    return "";
+  return (
+    "https://github.com/" +
+    repo +
+    "/new/main?filename=data/subtitles/" +
+    video +
+    ".srt"
+  );
+}
 export function note(i: Item) {
   const s = i.summary;
   return [
@@ -49,6 +82,7 @@ export function note(i: Item) {
       day(i.publishedAt) +
       " · " +
       i.sourceQualityLabel,
+    videoNotice(i),
     s.tldr,
     s.keyTakeaways.map((v) => "- " + v).join("\n"),
     ...(s.analysis ?? []).map((a) =>

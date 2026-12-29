@@ -30,7 +30,19 @@ export type Item = {
   durationSeconds: number;
   fetchedAt: string;
   audioUrl?: string | null;
-  sourceQuality: "official_subtitle" | "asr_transcript" | "shownotes_only";
+  sourceQuality:
+    | "official_subtitle"
+    | "imported_subtitle"
+    | "asr_transcript"
+    | "shownotes_only";
+  sourceIssue?:
+    | ""
+    | "preview"
+    | "multipart"
+    | "no_transcript"
+    | "disabled"
+    | "duration"
+    | "incomplete_subtitle";
   sourceQualityLabel: string;
   rawShownotes: string;
   transcriptExcerpt: string;

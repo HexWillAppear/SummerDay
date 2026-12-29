@@ -3,19 +3,26 @@ from urllib.parse import urlsplit
 import httpx
 
 LIMIT = 24 * 1024 * 1024
+# This exact host is returned as a backup by the Bilibili player overseas.
+# Other tenants of the shared CDN are not trusted media sources.
+BILI_BACKUP = "upos-hz-mirrorakam.akamaized.net"
 
 
 def download(url, referer, limit=LIMIT):
     from .adapters.base import AGENT
 
     parts = urlsplit(url)
-    if parts.scheme != "https" or not (parts.hostname or "").endswith(
-        (
-            ".xyzcdn.net",
-            ".xiaoyuzhoufm.com",
-            ".bilivideo.com",
-            ".bilivideo.cn",
-            ".biliapi.net",
+    host = parts.hostname or ""
+    if parts.scheme != "https" or not (
+        host == BILI_BACKUP
+        or host.endswith(
+            (
+                ".xyzcdn.net",
+                ".xiaoyuzhoufm.com",
+                ".bilivideo.com",
+                ".bilivideo.cn",
+                ".biliapi.net",
+            )
         )
     ):
         return None

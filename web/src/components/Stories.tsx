@@ -15,6 +15,7 @@ import {
 import type { Item, Briefing, Creator } from "../types/feed";
 import { Art, Dialog, SiteLink, PlatformIcon } from "./Common";
 import {
+  captionLink,
   clock,
   duration,
   digest,
@@ -22,6 +23,7 @@ import {
   day,
   platformName,
   jump,
+  videoNotice,
 } from "../utils/format";
 export function CreatorStrip({
   creators,
@@ -160,7 +162,7 @@ function ActionsBar({
       {detail && (
         <button onClick={detail}>
           <BookOpen />
-          深度精读
+          {videoNotice(item) ? "查看简介" : "深度精读"}
         </button>
       )}
       <button
@@ -197,8 +199,10 @@ function ActionsBar({
   );
 }
 function Quality({ i }: { i: Item }) {
+  const notice = videoNotice(i);
   return (
     <span
+      title={notice || undefined}
       className={
         "row quality " +
         (i.sourceQuality === "shownotes_only" || i.generatedBy === "extract"
@@ -207,7 +211,13 @@ function Quality({ i }: { i: Item }) {
       }
     >
       <AudioLines size={13} />
-      {i.generatedBy === "extract" ? "原文摘录" : i.sourceQualityLabel}
+      {notice
+        ? i.sourceIssue === "preview"
+          ? "仅试看 · 简介"
+          : "仅有简介"
+        : i.generatedBy === "extract"
+          ? "原文摘录"
+          : i.sourceQualityLabel}
     </span>
   );
 }
@@ -215,11 +225,13 @@ function Points({ item: i }: { item: Item }) {
   return (
     <>
       <p className="tldr">{i.summary.tldr}</p>
-      <ul>
-        {i.summary.keyTakeaways.map((t, n) => (
-          <li key={n}>{t}</li>
-        ))}
-      </ul>
+      {!videoNotice(i) && i.summary.keyTakeaways.length > 0 && (
+        <ul>
+          {i.summary.keyTakeaways.map((t, n) => (
+            <li key={n}>{t}</li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }
@@ -301,7 +313,7 @@ export function FeedCard(
         <h2>{i.title}</h2>
       </button>
       <Points item={i} />
-      {!!i.summary.analysis?.length && (
+      {!videoNotice(i) && !!i.summary.analysis?.length && (
         <button className="argument" onClick={p.detail}>
           <span className="row">
             深入看 · {i.summary.analysis.length} 个主题
@@ -321,11 +333,15 @@ export function FeedCard(
     </article>
   );
 }
-export function DetailDrawer(p: Actions & { close: () => void }) {
+export function DetailDrawer(
+  p: Actions & { close: () => void; reader: string },
+) {
   const i = p.item,
     s = i.summary;
+  const notice = videoNotice(i);
+  const link = notice && captionLink(p.reader, i.sourceId);
   return (
-    <Dialog title="深度精读" drawer close={p.close}>
+    <Dialog title={notice ? "视频简介" : "深度精读"} drawer close={p.close}>
       <div className="articleText">
         <div className="row byline">
           <Art p={i.platform} url={i.creatorAvatar} />
@@ -339,8 +355,28 @@ export function DetailDrawer(p: Actions & { close: () => void }) {
           {platformName[i.platform]}
         </small>
         <Points item={i} />
-        <Analysis item={i} />
-        {s.chapters.length > 0 && (
+        {notice ? (
+          <section className="captionNotice">
+            <strong>为什么只有简介？</strong>
+            <p>{notice}</p>
+            {link && (
+              <details>
+                <summary>用插件导出的字幕补全分析</summary>
+                <p>
+                  导出你有权使用的完整 SRT
+                  字幕，点击下方链接，将字幕内容粘贴到预填文件名的编辑器并提交。同步后自动生成全文解读。
+                </p>
+                <p>
+                  字幕会保存在私有仓库的提交历史中，并发送给已配置的总结模型。请先确认仓库为私有。
+                </p>
+                <SiteLink href={link}>在私有仓库补充字幕</SiteLink>
+              </details>
+            )}
+          </section>
+        ) : (
+          <Analysis item={i} />
+        )}
+        {!notice && s.chapters.length > 0 && (
           <>
             <h3>章节速览</h3>
             {s.chapters.map((c) => (
@@ -358,7 +394,7 @@ export function DetailDrawer(p: Actions & { close: () => void }) {
             ))}
           </>
         )}
-        {s.quotes.length > 0 && (
+        {!notice && s.quotes.length > 0 && (
           <>
             <h3>原文摘录</h3>
             {s.quotes.map((q) => (
@@ -366,7 +402,7 @@ export function DetailDrawer(p: Actions & { close: () => void }) {
             ))}
           </>
         )}
-        {s.insight && (
+        {!notice && s.insight && (
           <>
             <h3>延伸思考</h3>
             <p>{s.insight}</p>

@@ -64,7 +64,7 @@ def check(name, content, private, public):
         raise ValueError("nonempty log")
     if re.search(r"data/archive/(?!index\.json$).*\.json$", name):
         raise ValueError("private archive")
-    if name.startswith("data/generated/"):
+    if name.startswith(("data/generated/", "data/subtitles/")):
         raise ValueError("generated content")
 
 

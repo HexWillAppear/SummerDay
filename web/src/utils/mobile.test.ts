@@ -104,6 +104,17 @@ test("retry database failures without treating them as sign-out", async () => {
   await expect(reader.restore()).rejects.toThrow("无法读取配对记录");
 });
 
+test("request retention once for a working pre-upgrade pairing", async () => {
+  const reader = await import("./mobile");
+  await reader.pair(code);
+  memory.clear();
+  permission.mockClear();
+  const saved = await reader.restore();
+  expect(saved).toEqual(fixture);
+  expect(await reader.restore()).toEqual(fixture);
+  expect(permission).toHaveBeenCalledOnce();
+});
+
 test("a private link recovers from lost storage, but deliberate unpairing clears the hint", async () => {
   const reader = await import("./mobile");
   await reader.pair(code);
