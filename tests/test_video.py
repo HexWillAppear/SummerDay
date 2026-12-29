@@ -219,3 +219,54 @@ def test_only_full_story_drives_digest_when_available(settings):
     assert result.itemCount == 1 and result.highlights[0].relatedItemIds == [full.id]
     assert engine.retry_videos({teaser.id: teaser}, teaser.creatorId, 30) == [VIDEO]
     assert not engine.retry_videos({teaser.id: teaser}, teaser.creatorId, 1)
+
+
+@pytest.mark.parametrize("already_saved", [True, False])
+def test_late_video_repairs_yesterdays_brief_without_resending(
+    settings, monkeypatch, already_saved
+):
+    ai = Summarizer(settings)
+    first = video()
+    first.sourceQuality = "asr_transcript"
+    first.sourceIssue = ""
+    first.transcript = "这是一条完整的早间报道。"
+    old = ai.item(first)
+    brief = ai.brief(str(old.publishedAt.date()), [old])
+    brief.notified = True
+    second = first.model_copy(
+        update={"id": first.id + "x", "transcript": "这是晚些时候发布的另一条新闻。"}
+    )
+    items = {old.id: old}
+    if already_saved:
+        items[second.id] = ai.item(second)
+    save(
+        settings.data,
+        Feed(generatedAt=now(), dailyBriefings=[brief]),
+        items,
+        {},
+        settings.days,
+    )
+
+    class Late:
+        def __init__(self, settings):
+            pass
+
+        def resolve_subscription(self, sub):
+            return engine.Creator(**sub.model_dump())
+
+        def fetch_recent(self, *args):
+            return [] if already_saved else [second]
+
+        def close(self):
+            pass
+
+    monkeypatch.setitem(engine.ADAPTERS, "bilibili", Late)
+    monkeypatch.setattr(
+        engine, "notify", lambda _: pytest.fail("repeated notification")
+    )
+    assert engine.sync(settings)["failed"] == 0
+    result = load(settings.data)[0].dailyBriefings[0]
+    assert result.notified and result.itemCount == 2 and result.date == brief.date
+    assert {i.relatedItemIds[0] for i in result.highlights} == {old.id, second.id}
+    engine.sync(settings)
+    assert result == load(settings.data)[0].dailyBriefings[0]

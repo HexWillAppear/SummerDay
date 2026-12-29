@@ -1,4 +1,5 @@
 import re
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
@@ -10,7 +11,13 @@ from .captions import imported
 from .models import RANK, Candidate, Creator, now
 from .notifier import notify
 from .storage import better, load, save
-from .summarizer import Summarizer, description_preview, required_version, video_preview
+from .summarizer import (
+    Summarizer,
+    briefing_items,
+    description_preview,
+    required_version,
+    video_preview,
+)
 
 ADAPTERS = {"xiaoyuzhou": XiaoyuzhouAdapter, "bilibili": BilibiliAdapter}
 
@@ -125,7 +132,7 @@ def sync(settings):
             i.generatedBy = "extract"
     ai = Summarizer(settings)
     updates = 0
-    upgraded = set()
+    changed_days = set()
     eligible = [
         row
         for row in fresh.values()
@@ -138,11 +145,7 @@ def sync(settings):
     with ThreadPoolExecutor(max_workers=3) as pool:
         for new in pool.map(ai.item, eligible):
             if better(items.get(new.id), new):
-                if (
-                    new.id in items
-                    and RANK[new.sourceQuality] > RANK[items[new.id].sourceQuality]
-                ):
-                    upgraded.add(str(new.publishedAt.date()))
+                changed_days.add(str(new.publishedAt.date()))
                 items[new.id] = new
                 updates += 1
     feed.generatedAt = now()
@@ -152,27 +155,33 @@ def sync(settings):
         c.itemCount = len(dates)
         c.latestPublishedAt = max(dates, default=None)
     day = feed.generatedAt.date()
-    today = sorted(
-        [i for i in items.values() if i.publishedAt.date() == day],
-        key=lambda x: x.publishedAt,
-        reverse=True,
-    )
+    cutoff = day - timedelta(days=settings.days - 1)
+    daily = defaultdict(list)
+    for story in sorted(items.values(), key=lambda i: i.publishedAt, reverse=True):
+        if story.publishedAt.date() >= cutoff:
+            daily[str(story.publishedAt.date())].append(story)
+    today = daily[str(day)]
     prior = next((b for b in feed.dailyBriefings if b.date == str(day)), None)
     feed.dailyBriefings = [
         b
         for b in feed.dailyBriefings
-        if str(day - timedelta(days=settings.days - 1)) <= b.date < str(day)
+        if b.date < str(day)
+        and daily.get(b.date)
         and all(k in items for h in b.highlights for k in h.relatedItemIds)
     ]
     for n, brief in enumerate(feed.dailyBriefings):
-        if brief.date in upgraded:
-            stories = sorted(
-                (v for v in items.values() if str(v.publishedAt.date()) == brief.date),
-                key=lambda v: v.publishedAt,
-                reverse=True,
-            )
+        # Late arrivals belong to their publication day, even after midnight.
+        # Also repair missed updates from earlier versions without notifying twice.
+        stories = daily[brief.date]
+        if brief.date in changed_days or brief.itemCount != len(
+            briefing_items(stories)
+        ):
             replacement = ai.brief(brief.date, stories, brief)
-            if replacement.generatedBy == "model" or brief.generatedBy != "model":
+            if (
+                replacement.generatedBy == "model"
+                or brief.generatedBy != "model"
+                or all(video_preview(i) for i in stories)
+            ):
                 feed.dailyBriefings[n] = replacement
     if today:
         brief = ai.brief(str(day), today, prior)

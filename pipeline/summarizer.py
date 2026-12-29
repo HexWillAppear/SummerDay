@@ -44,6 +44,11 @@ def video_preview(story):
     return story.platform == "bilibili" and story.sourceQuality == "shownotes_only"
 
 
+def briefing_items(items):
+    # An unavailable video should not displace a full story in the digest.
+    return [i for i in items if not video_preview(i)] or items
+
+
 def description_preview(story):
     # Preserve a short original excerpt, without generating commentary from an ad.
     excerpt = next(
@@ -293,9 +298,8 @@ class Summarizer:
         )
 
     def brief(self, date, items, previous=None):
-        # An unavailable video should not displace a full story in the digest.
-        complete = [i for i in items if not video_preview(i)]
-        items = complete or items
+        items = briefing_items(items)
+        complete = not video_preview(items[0])
         contents = [briefing_source(i) for i in items]
         fingerprint = hashlib.sha256(
             (BRIEF + json.dumps(contents, sort_keys=True)).encode()
