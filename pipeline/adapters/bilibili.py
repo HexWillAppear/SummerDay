@@ -284,17 +284,20 @@ class BilibiliAdapter(SourceAdapter):
                 continue
             sub.name = owner["name"]
             sub.avatar = https(owner.get("face"))
-            # A trial clip or the first part of a series cannot represent the whole video.
+            # Playback and caption availability are independent. A preview is
+            # never valid ASR input, but the player may supply a full timed track.
             blocked = ""
-            if view.get("is_upower_preview") or (
+            if len(view.get("pages") or []) > 1:
+                blocked = "multipart"
+            elif view.get("is_upower_preview") or (
                 view.get("is_upower_exclusive") and not view.get("is_upower_play")
             ):
                 blocked = "preview"
-            elif len(view.get("pages") or []) > 1:
-                blocked = "multipart"
-            transcript = "" if blocked else self.transcript(vid, view["cid"], view)
+            transcript = ""
+            if blocked != "multipart" and view.get("cid"):
+                transcript = self.transcript(vid, view["cid"], view)
             quality = "official_subtitle" if transcript else "shownotes_only"
-            issue = blocked
+            issue = "" if transcript else blocked
             if not transcript:
                 transcript, invalid = imported(
                     self.settings.subtitles, vid, view["duration"]
@@ -304,6 +307,8 @@ class BilibiliAdapter(SourceAdapter):
                 elif not blocked and old < 2:
                     if not self.settings.asr_enabled:
                         issue = "disabled"
+                    elif not view.get("cid"):
+                        issue = "no_transcript"
                     elif not 0 < view["duration"] <= self.settings.asr_minutes * 60:
                         issue = "duration"
                     else:

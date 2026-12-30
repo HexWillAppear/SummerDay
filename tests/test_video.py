@@ -80,6 +80,76 @@ def test_timecoded_files_and_partial_rejection(settings, extension):
     check("data/subtitles/" + path.name, b"captions", [], False)
 
 
+def test_import_extension_filename_only_for_matching_video(settings):
+    folder = settings.subtitles
+    (folder / f"标题_{VIDEO}_字幕.srt").write_text("bad", encoding="utf8")
+    (folder / f"标题_{VIDEO}_字幕 (1).srt").write_text(SRT, encoding="utf8")
+    text, error = imported(folder, VIDEO, 90)
+    assert not error and "总结。" in text
+    other = VIDEO[:-1] + "x"
+    (folder / f"标题_{other}_字幕_{VIDEO}_字幕.srt").write_text(SRT, encoding="utf8")
+    assert imported(folder, other, 90) == ("", "")
+
+
+def test_summary_preserves_complete_sentence_over_sixty_characters(
+    settings, monkeypatch
+):
+    ai = Summarizer(settings)
+    full = "这是一个例子。" * 9 + "最后一句。"
+    monkeypatch.setattr(ai, "generate", lambda _, data, parse: parse({"tldr": full}))
+    story = video()
+    story.sourceQuality = "imported_subtitle"
+    story.transcript = "字幕内容"
+    story.sourceIssue = ""
+    assert ai.item(story).summary.tldr == full
+
+
+@pytest.mark.parametrize(
+    "duration, expected", [(90, "official_subtitle"), (600, "shownotes_only")]
+)
+def test_captions_independent_of_playback(settings, monkeypatch, duration, expected):
+    a = bilibili.BilibiliAdapter(settings)
+    c = engine.Creator(platform="bilibili", sourceId="123")
+    monkeypatch.setattr(a, "recent", lambda _: [VIDEO])
+
+    def api(path, *args, **params):
+        if path == "web-interface/view":
+            return {
+                "owner": {"mid": 123, "name": "example"},
+                "title": "Sample",
+                "cid": 1,
+                "pubdate": 1700000000,
+                "duration": duration,
+                "is_upower_preview": True,
+                "is_upower_play": False,
+                "is_upower_exclusive": True,
+            }
+        assert path == "player/wbi/v2"
+        return {
+            "subtitle": {
+                "subtitles": [
+                    {"lan": "ai-zh", "subtitle_url": "//example.hdslb.com/full"}
+                ]
+            }
+        }
+
+    class Reply:
+        def raise_for_status(self):
+            return self
+
+        def json(self):
+            return {"body": subtitle_file(SRT)}
+
+    monkeypatch.setattr(a, "api", api)
+    monkeypatch.setattr(a.client, "get", lambda url: Reply())
+    monkeypatch.setattr(a, "audio", lambda *args: pytest.fail("trial audio"))
+    card = a.fetch_recent(c, 3, {})[0]
+    assert card.sourceQuality == expected
+    assert card.sourceIssue == ("" if duration == 90 else "preview")
+    assert bool(card.transcript) == (duration == 90)
+    a.close()
+
+
 def test_prefer_complete_caption_track_even_when_first_track_partial(
     settings, monkeypatch
 ):

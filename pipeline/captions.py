@@ -78,10 +78,20 @@ def subtitle_file(text):
 def imported(folder, video, duration):
     if not re.fullmatch(r"BV[a-zA-Z0-9]{10}", video):
         return "", ""
-    for extension in (".srt", ".vtt", ".json"):
-        path = folder / (video + extension)
+    candidates = [folder / (video + ext) for ext in (".srt", ".vtt", ".json")]
+    # The extension puts the BV number at the end, after the video title.
+    # Require the exact suffix so an unrelated BV mentioned in a title cannot match.
+    suffix = re.compile(rf"_{video}_字幕(?: \(\d+\))?\.srt$")
+    candidates.extend(
+        path
+        for path in sorted(folder.glob(f"*_{video}_字幕*.srt"))
+        if suffix.search(path.name)
+    )
+    error = ""
+    for path in candidates:
         if not path.is_file():
             continue
+        error = "incomplete_subtitle"
         try:
             if not path.is_symlink() and path.stat().st_size <= 2 * 1024 * 1024:
                 rows = subtitle_file(path.read_text(encoding="utf-8-sig"))
@@ -97,5 +107,4 @@ def imported(folder, video, duration):
             OverflowError,
         ):
             pass
-        return "", "incomplete_subtitle"
-    return "", ""
+    return "", error

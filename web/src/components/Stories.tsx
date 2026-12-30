@@ -212,9 +212,7 @@ function Quality({ i }: { i: Item }) {
     >
       <AudioLines size={13} />
       {notice
-        ? i.sourceIssue === "preview"
-          ? "仅试看 · 简介"
-          : "仅有简介"
+        ? "仅有简介"
         : i.generatedBy === "extract"
           ? "原文摘录"
           : i.sourceQualityLabel}

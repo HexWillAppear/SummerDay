@@ -42,7 +42,7 @@ export function videoNotice(i: Item) {
     return "";
   switch (i.sourceIssue) {
     case "preview":
-      return "B 站仅向同步任务开放试看，未取得完整字幕或音频。";
+      return "本次同步只获取到试看视频，未取得完整字幕。浏览器插件可能仍能导出全片字幕，导入后会重新生成解读。";
     case "multipart":
       return "这是多分集视频，尚未取得所有分集的完整内容。";
     case "disabled":

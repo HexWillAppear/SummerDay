@@ -77,10 +77,15 @@ def test_partial_media_is_never_a_full_transcript(settings, monkeypatch, flags):
         },
     )
     monkeypatch.setattr(adapter, "audio", lambda *a: pytest.fail("preview audio"))
-    monkeypatch.setattr(
-        adapter, "transcript", lambda *a: pytest.fail("partial subtitles")
-    )
+    checks = []
+
+    def no_full_captions(*args):
+        checks.append(args[0])
+        return ""
+
+    monkeypatch.setattr(adapter, "transcript", no_full_captions)
     assert adapter.fetch_recent(creator, 3, {})[0].sourceQuality == "shownotes_only"
+    assert checks == ([] if "pages" in flags else [V])
     adapter.close()
 
 

@@ -261,7 +261,16 @@ class Summarizer:
             summary.watchFor = summary.watchFor[:3]
             summary.chapters = summary.chapters[:8]
             summary.quotes = [q for q in summary.quotes if q and q in material][:2]
-            summary.tldr = news_lead(summary) if block else summary.tldr[:60]
+            # Keep the actual last sentence when the model exceeds its soft
+            # length target by a few characters. Never cut a word at character 60.
+            summary.tldr = news_lead(summary) if block else summary.tldr.strip()
+            if len(summary.tldr) > 120:
+                end = summary.tldr.rfind("。", 0, 120)
+                summary.tldr = (
+                    summary.tldr[: end + 1]
+                    if end > 0
+                    else summary.tldr[:119].rstrip("，、") + "…"
+                )
             summary.keyTakeaways = summary.keyTakeaways[:5]
             summary.tags = [x.strip("# ") for x in summary.tags if x.strip("# ")][:5]
             return summary
