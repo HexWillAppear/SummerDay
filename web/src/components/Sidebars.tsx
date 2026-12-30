@@ -13,6 +13,7 @@ import {
   Check,
   AlertCircle,
   History,
+  Captions,
 } from "lucide-react";
 import { Art, PlatformIcon } from "./Common";
 import type {
@@ -22,7 +23,13 @@ import type {
   Health,
   Subscription,
 } from "../types/feed";
-import { clock, day, digest, download } from "../utils/format";
+import {
+  clock,
+  day,
+  digest,
+  download,
+  needsVideoCaptions,
+} from "../utils/format";
 import { config, opml } from "../utils/importExport";
 export const views = {
   all: "全部动态",
@@ -30,6 +37,7 @@ export const views = {
   bilibili: "哔哩哔哩",
   unread: "未读",
   saved: "已收藏",
+  captions: "待补字幕",
 };
 export type View = keyof typeof views;
 export function LeftSidebar(p: {
@@ -53,6 +61,7 @@ export function LeftSidebar(p: {
     bilibili: items.filter((i) => i.platform === "bilibili").length,
     unread: unread.length,
     saved: items.filter((i) => stars.includes(i.id)).length,
+    captions: items.filter(needsVideoCaptions).length,
   };
   return (
     <div className="side">
@@ -80,25 +89,29 @@ export function LeftSidebar(p: {
         </small>
       </section>
       <section className="panel filters">
-        {(Object.keys(views) as View[]).map((k) => (
-          <button
-            key={k}
-            onClick={() => p.filter(k)}
-            className={"row " + (p.view === k && !p.selected ? "active" : "")}
-          >
-            {k === "all" ? (
-              <Layers />
-            ) : k === "unread" ? (
-              <CircleDot />
-            ) : k === "saved" ? (
-              <Bookmark />
-            ) : (
-              <PlatformIcon p={k} />
-            )}
-            {views[k]}
-            <small>{count[k]}</small>
-          </button>
-        ))}
+        {(Object.keys(views) as View[])
+          .filter((k) => k !== "captions" || count.captions > 0)
+          .map((k) => (
+            <button
+              key={k}
+              onClick={() => p.filter(k)}
+              className={"row " + (p.view === k && !p.selected ? "active" : "")}
+            >
+              {k === "all" ? (
+                <Layers />
+              ) : k === "unread" ? (
+                <CircleDot />
+              ) : k === "saved" ? (
+                <Bookmark />
+              ) : k === "captions" ? (
+                <Captions />
+              ) : (
+                <PlatformIcon p={k} />
+              )}
+              {views[k]}
+              <small>{count[k]}</small>
+            </button>
+          ))}
       </section>
       <section className="panel creators">
         <div className="row between">
@@ -204,7 +217,7 @@ export function RightSidebar(p: Right) {
           </summary>
           <p>
             本次更新 {h.updates} 条<br />
-            简介解析 {h.notesOnly} 条 · 原文摘录 {h.extractOnly} 条
+            仅有简介 {h.notesOnly} 条 · 原文摘录 {h.extractOnly} 条
           </p>
           {h.events.map((e) => (
             <p key={e.creatorId}>

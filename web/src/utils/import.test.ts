@@ -1,6 +1,14 @@
 import { test, expect } from "vitest";
 import { parseLink, parseInput, config, opml } from "./importExport";
-import { captionLink, day, duration, safe, jump, videoNotice } from "./format";
+import {
+  captionLink,
+  day,
+  duration,
+  safe,
+  jump,
+  videoNotice,
+  needsVideoCaptions,
+} from "./format";
 import { demoData } from "../data/demoFixture";
 test("normalize share links and reject unrelated hosts", () => {
   expect(parseLink("UID 123")?.sourceId).toBe("123");
@@ -35,6 +43,22 @@ test("use Shanghai day, elapsed time and optional deep links", () => {
   expect(duration(3644)).toBe("01:00:44");
   expect(safe("javascript:alert(1)")).toBe("");
   expect(jump(demoData().feed.items[1], 35)).toContain("?t=35");
+});
+test("pending captions include only Bilibili videos without a full source", () => {
+  const card = {
+    ...demoData().feed.items[1],
+    platform: "bilibili",
+    sourceQuality: "shownotes_only",
+  } as const;
+  expect(needsVideoCaptions(card)).toBe(true);
+  expect(needsVideoCaptions({ ...card, platform: "xiaoyuzhou" })).toBe(false);
+  for (const sourceQuality of [
+    "official_subtitle",
+    "imported_subtitle",
+    "asr_transcript",
+  ] as const) {
+    expect(needsVideoCaptions({ ...card, sourceQuality })).toBe(false);
+  }
 });
 test("video access messages and subtitle editor links are scoped to a known video", () => {
   const i = demoData().feed.items[1];

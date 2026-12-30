@@ -45,7 +45,13 @@ import type {
   Subscription,
   Binding,
 } from "./types/feed";
-import { day, group, remember, readStorage } from "./utils/format";
+import {
+  day,
+  group,
+  remember,
+  readStorage,
+  needsVideoCaptions,
+} from "./utils/format";
 import {
   local,
   session,
@@ -156,6 +162,7 @@ export default function App() {
         (!tag || i.summary.tags.includes(tag)) &&
         (view === "all" ||
           i.platform === view ||
+          (view === "captions" && needsVideoCaptions(i)) ||
           (view === "saved" && stars.includes(i.id)) ||
           (view === "unread" && !unreadStart.includes(i.id))),
     );
@@ -765,7 +772,9 @@ export default function App() {
                 <h3>
                   {view === "saved" && !term
                     ? "暂时没有收藏"
-                    : "没有匹配的动态"}
+                    : view === "captions" && !term
+                      ? "没有待补字幕的视频"
+                      : "没有匹配的动态"}
                 </h3>
                 <button className="btn ghost" onClick={() => reset()}>
                   查看全部动态

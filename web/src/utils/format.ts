@@ -37,9 +37,10 @@ export function safe(url?: string) {
 }
 export const jump = (i: Item, t: number) =>
   safe(i.url) + (i.platform === "bilibili" ? "?t=" + t : "");
+export const needsVideoCaptions = (i: Item) =>
+  i.platform === "bilibili" && i.sourceQuality === "shownotes_only";
 export function videoNotice(i: Item) {
-  if (i.platform !== "bilibili" || i.sourceQuality !== "shownotes_only")
-    return "";
+  if (!needsVideoCaptions(i)) return "";
   switch (i.sourceIssue) {
     case "preview":
       return "本次同步只获取到试看视频，未取得完整字幕。浏览器插件可能仍能导出全片字幕，导入后会重新生成解读。";
